@@ -122,7 +122,7 @@
         <span>Usuarios</span>
         <strong>{{ dependencia?.limite_usuarios ?? '—' }}</strong>
         <span>Reportes / mes</span>
-        <strong>{{ dependencia?.limite_reportes_mensuales ?? '—' }}</strong>
+        <strong>Ilimitados</strong>
       </div>
     </section>
 

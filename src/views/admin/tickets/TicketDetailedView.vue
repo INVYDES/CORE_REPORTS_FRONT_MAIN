@@ -347,7 +347,7 @@
                     </span>
                   </div>
                   <span style="font-size: 0.8rem; color: #64748b;">
-                    Elaboró: {{ getUserName(rep.creadoPor) }} • Inicio trabajo: {{ formatDate(rep.fechaInicio || rep.fechaCreacion) }}
+                    Elaboró: {{ getUserName(rep.creadoPor) }}
                   </span>
                 </div>
                 <button

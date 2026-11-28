@@ -1493,9 +1493,6 @@
               <button v-if="canEditReport" class="btn-secondary" @click="openEditModal">
                 Editar Reporte
               </button>
-              <button v-if="currentUser?.rol !== 3" class="btn-survey" @click="openSurvey">
-                Encuesta al Cliente
-              </button>
             </div>
           </div>
         </header>
