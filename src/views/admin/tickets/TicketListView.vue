@@ -280,7 +280,7 @@
 <template>
   <div class="page-container-list-ticket">
     <div class="page-header">
-      <h1>Gesti�n de Tickets</h1>
+      <h1>Gestión de Tickets</h1>
       <button class="btn-primary" @click="makeTicket">+ Nuevo ticket</button>
     </div>
 

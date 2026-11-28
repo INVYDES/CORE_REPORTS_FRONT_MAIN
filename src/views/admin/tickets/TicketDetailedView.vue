@@ -112,7 +112,8 @@
         id: r.id,
         folio: r.folio,
         estatus: String(r.estatus || '').toLowerCase(),
-        fecha: r.fecha_inicio || r.created_at || '',
+        fechaInicio: r.fecha_inicio || '',
+        fechaCreacion: r.created_at || '',
         creadoPor: r.creado_por,
       })),
       reporteAsociadoId: finalReport?.id ?? null,
@@ -186,7 +187,10 @@
   const isTicketClosed = computed(() => {
     if (!ticket.value) return false
     const st = String(ticket.value.estatus || '').toLowerCase()
-    return st === 'cerrado'
+    const hasFinalReport =
+      Array.isArray(ticket.value.reportes) &&
+      ticket.value.reportes.some((r: any) => String(r.estatus || '').toLowerCase() === 'finalizado')
+    return st === 'cerrado' || st === 'resuelto' || hasFinalReport
   })
 
   const goToCreateReport = () => {
@@ -343,14 +347,14 @@
                     </span>
                   </div>
                   <span style="font-size: 0.8rem; color: #64748b;">
-                    Elaboró: {{ getUserName(rep.creadoPor) }} • {{ formatDate(rep.fecha) }}
+                    Elaboró: {{ getUserName(rep.creadoPor) }} • Inicio trabajo: {{ formatDate(rep.fechaInicio || rep.fechaCreacion) }}
                   </span>
                 </div>
                 <button
                   @click="router.push({ name: 'report-detail', params: { id: rep.id } })"
                   style="background: #ffffff; border: 1px solid #cbd5e1; color: #1e40af; padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"
                 >
-                  👁️ Ver Reporte
+                  Ver Reporte
                 </button>
               </div>
             </div>

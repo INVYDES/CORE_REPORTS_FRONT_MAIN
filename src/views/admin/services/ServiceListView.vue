@@ -224,7 +224,7 @@
   <div class="page-container-list-services">
     <!-- Header Services OKKK-->
     <div class="page-header">
-      <h1>Gesti�n de Servicios Programados</h1>
+      <h1>Gestión de Servicios Programados</h1>
     </div>
 
     <AreaFilterBanner :area-id="areaId" :area-name="areaName" @clear="clearAreaFilter" />
