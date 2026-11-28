@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+  import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
   import {
     Crop,
     RotateCw,
@@ -17,19 +17,52 @@
   } from 'lucide-vue-next'
 
   type ToolMode = 'draw' | 'arrow' | 'rect' | 'text' | 'pixelate' | 'crop'
+  type AnnotationType = 'arrow' | 'rect' | 'text'
+  type DragHandle =
+    | 'move'
+    | 'arrow-start'
+    | 'arrow-end'
+    | 'rect-nw'
+    | 'rect-ne'
+    | 'rect-sw'
+    | 'rect-se'
 
-  interface TextAnnotation {
+  interface BaseAnnotation {
     id: number
+    type: AnnotationType
+    color: string
+    strokeSize: number
+  }
+
+  interface TextAnnotation extends BaseAnnotation {
+    type: 'text'
     text: string
     x: number
     y: number
-    color: string
     sizeLevel: number
   }
 
+  interface ArrowAnnotation extends BaseAnnotation {
+    type: 'arrow'
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+  }
+
+  interface RectAnnotation extends BaseAnnotation {
+    type: 'rect'
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+  }
+
+  type Annotation = TextAnnotation | ArrowAnnotation | RectAnnotation
+
   interface HistoryStep {
     bitmap: HTMLCanvasElement
-    texts: TextAnnotation[]
+    annotations: Annotation[]
   }
 
   const props = defineProps<{
@@ -66,19 +99,33 @@
     { value: 8, label: 'Grueso' },
   ]
 
-  // Historial de pasos (bitmap + etiquetas de texto móviles)
+  // Historial de pasos (bitmap + elementos/anotaciones interactivos)
   const history = ref<HistoryStep[]>([])
   const historyIndex = ref(-1)
-  const workingTexts = ref<TextAnnotation[]>([])
-  const selectedTextId = ref<number | null>(null)
-  let nextTextId = 1
+  const workingAnnotations = ref<Annotation[]>([])
+  const selectedAnnotationId = ref<number | null>(null)
+  const hoveredAnnotationId = ref<number | null>(null)
+  let nextAnnotationId = 1
 
-  // Estado de interacción de puntero
+  const selectedAnnotation = computed(() => {
+    return workingAnnotations.value.find(a => a.id === selectedAnnotationId.value) || null
+  })
+
+  const deleteBtnLabel = computed(() => {
+    if (!selectedAnnotation.value) return 'Quitar'
+    if (selectedAnnotation.value.type === 'text') return 'Quitar texto'
+    if (selectedAnnotation.value.type === 'arrow') return 'Quitar flecha'
+    if (selectedAnnotation.value.type === 'rect') return 'Quitar recuadro'
+    return 'Quitar elemento'
+  })
+
+  // Estado de interacción de puntero y arrastre
   const isPointerDown = ref(false)
-  const isDraggingText = ref(false)
-  const textDragMoved = ref(false)
-  const textDragOffset = ref({ dx: 0, dy: 0 })
-  const hoveredTextId = ref<number | null>(null)
+  const isDragging = ref(false)
+  const dragMoved = ref(false)
+  const dragHandle = ref<DragHandle>('move')
+  const dragStartPt = ref({ x: 0, y: 0 })
+  const initialAnnotationCopy = ref<Annotation | null>(null)
 
   const startPoint = ref({ x: 0, y: 0 })
   const currentPoint = ref({ x: 0, y: 0 })
@@ -108,8 +155,8 @@
     return off
   }
 
-  const cloneTexts = (list: TextAnnotation[]): TextAnnotation[] =>
-    list.map(t => ({ ...t }))
+  const cloneAnnotations = (list: Annotation[]): Annotation[] =>
+    list.map(a => ({ ...a }))
 
   const getScaleFactor = (): number => {
     const canvas = canvasRef.value
@@ -124,7 +171,7 @@
     canvasH: number
   ) => {
     const scale = getScaleFactor()
-    const fontSize = Math.round((14 + item.sizeLevel * 2) * scale)
+    const fontSize = Math.round((14 + (item.sizeLevel || item.strokeSize) * 2) * scale)
     ctx.save()
     ctx.font = `bold ${fontSize}px Arial, sans-serif`
     const metrics = ctx.measureText(item.text)
@@ -148,305 +195,6 @@
       drawX,
       drawY,
     }
-  }
-
-  const drawTextsOnContext = (
-    ctx: CanvasRenderingContext2D,
-    texts: TextAnnotation[],
-    canvasW: number,
-    canvasH: number,
-    showSelectionOutline = true
-  ) => {
-    const scale = getScaleFactor()
-    for (const item of texts) {
-      const m = getTextBoxMetrics(ctx, item, canvasW, canvasH)
-      ctx.save()
-      ctx.font = `bold ${m.fontSize}px Arial, sans-serif`
-      ctx.textBaseline = 'top'
-
-      ctx.fillStyle =
-        item.color === '#000000' ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 42, 0.82)'
-      ctx.fillRect(m.boxX, m.boxY, m.boxW, m.boxH)
-
-      ctx.fillStyle = item.color
-      ctx.fillText(item.text, m.drawX, m.drawY)
-
-      if (showSelectionOutline && (item.id === selectedTextId.value || item.id === hoveredTextId.value)) {
-        ctx.strokeStyle = item.id === selectedTextId.value ? '#3b82f6' : 'rgba(148, 163, 184, 0.9)'
-        ctx.lineWidth = Math.max(2, 1.5 * scale)
-        ctx.setLineDash([5, 3])
-        ctx.strokeRect(m.boxX - 2, m.boxY - 2, m.boxW + 4, m.boxH + 4)
-      }
-      ctx.restore()
-    }
-  }
-
-  const renderCurrentSnapshot = (showSelectionOutline = true) => {
-    const canvas = canvasRef.value
-    const step = history.value[historyIndex.value]
-    if (!canvas || !step) return
-    if (canvas.width !== step.bitmap.width || canvas.height !== step.bitmap.height) {
-      canvas.width = step.bitmap.width
-      canvas.height = step.bitmap.height
-    }
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(step.bitmap, 0, 0)
-    drawTextsOnContext(ctx, workingTexts.value, canvas.width, canvas.height, showSelectionOutline)
-  }
-
-  const getCurrentBitmapClone = (): HTMLCanvasElement | null => {
-    const step = history.value[historyIndex.value]
-    if (!step) return null
-    return cloneCanvas(step.bitmap)
-  }
-
-  const pushHistoryStep = (newBitmap: HTMLCanvasElement, newTexts: TextAnnotation[]) => {
-    const nextList = history.value.slice(0, historyIndex.value + 1)
-    nextList.push({
-      bitmap: cloneCanvas(newBitmap),
-      texts: cloneTexts(newTexts),
-    })
-    if (nextList.length > 25) {
-      nextList.shift()
-    }
-    history.value = nextList
-    historyIndex.value = nextList.length - 1
-    workingTexts.value = cloneTexts(newTexts)
-    renderCurrentSnapshot()
-  }
-
-  const syncFromHistoryStep = () => {
-    const step = history.value[historyIndex.value]
-    if (!step) return
-    workingTexts.value = cloneTexts(step.texts)
-    if (
-      selectedTextId.value !== null &&
-      !workingTexts.value.some(t => t.id === selectedTextId.value)
-    ) {
-      selectedTextId.value = null
-    }
-    renderCurrentSnapshot()
-  }
-
-  const undo = () => {
-    if (!canUndo()) return
-    cropRect.value = null
-    showTextPrompt.value = false
-    historyIndex.value -= 1
-    syncFromHistoryStep()
-  }
-
-  const redo = () => {
-    if (!canRedo()) return
-    cropRect.value = null
-    showTextPrompt.value = false
-    historyIndex.value += 1
-    syncFromHistoryStep()
-  }
-
-  const resetToOriginal = () => {
-    if (history.value.length <= 1) return
-    cropRect.value = null
-    showTextPrompt.value = false
-    selectedTextId.value = null
-    historyIndex.value = 0
-    syncFromHistoryStep()
-  }
-
-  const selectTool = (tool: ToolMode) => {
-    activeTool.value = tool
-    cropRect.value = null
-    showTextPrompt.value = false
-    renderCurrentSnapshot()
-  }
-
-  const setColor = (colorVal: string) => {
-    activeColor.value = colorVal
-    if (selectedTextId.value !== null) {
-      const target = workingTexts.value.find(t => t.id === selectedTextId.value)
-      const step = history.value[historyIndex.value]
-      if (target && step && target.color !== colorVal) {
-        target.color = colorVal
-        pushHistoryStep(step.bitmap, workingTexts.value)
-      }
-    }
-  }
-
-  const setStrokeSize = (sizeVal: number) => {
-    strokeSize.value = sizeVal
-    if (selectedTextId.value !== null) {
-      const target = workingTexts.value.find(t => t.id === selectedTextId.value)
-      const step = history.value[historyIndex.value]
-      if (target && step && target.sizeLevel !== sizeVal) {
-        target.sizeLevel = sizeVal
-        pushHistoryStep(step.bitmap, workingTexts.value)
-      }
-    }
-  }
-
-  const loadImageObject = (src: string): Promise<HTMLImageElement> => {
-    return new Promise((resolve, reject) => {
-      const img = new Image()
-      if (!src.startsWith('blob:') && !src.startsWith('data:')) {
-        img.crossOrigin = 'anonymous'
-      }
-      img.onload = () => resolve(img)
-      img.onerror = err => reject(err)
-      img.src = src
-    })
-  }
-
-  const initEditorWithImage = async () => {
-    if (!props.modelValue || !props.imageSrc) return
-    isLoading.value = true
-    loadError.value = ''
-    history.value = []
-    historyIndex.value = -1
-    workingTexts.value = []
-    selectedTextId.value = null
-    cropRect.value = null
-    showTextPrompt.value = false
-
-    let tempBlobUrl: string | null = null
-    try {
-      let img: HTMLImageElement
-      try {
-        img = await loadImageObject(props.imageSrc)
-      } catch {
-        const resp = await fetch(props.imageSrc)
-        const blob = await resp.blob()
-        tempBlobUrl = URL.createObjectURL(blob)
-        img = await loadImageObject(tempBlobUrl)
-      }
-
-      await nextTick()
-      const canvas = canvasRef.value
-      if (!canvas) return
-
-      const maxDim = 1600
-      let w = img.naturalWidth || img.width || 800
-      let h = img.naturalHeight || img.height || 600
-      if (w > maxDim || h > maxDim) {
-        const ratio = Math.min(maxDim / w, maxDim / h)
-        w = Math.round(w * ratio)
-        h = Math.round(h * ratio)
-      }
-
-      canvas.width = w
-      canvas.height = h
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
-      ctx.clearRect(0, 0, w, h)
-      ctx.drawImage(img, 0, 0, w, h)
-
-      const firstBitmap = cloneCanvas(canvas)
-      history.value = [{ bitmap: firstBitmap, texts: [] }]
-      historyIndex.value = 0
-      workingTexts.value = []
-    } catch {
-      loadError.value = 'No se pudo cargar la imagen para editar.'
-    } finally {
-      if (tempBlobUrl) {
-        URL.revokeObjectURL(tempBlobUrl)
-      }
-      isLoading.value = false
-    }
-  }
-
-  watch(
-    () => [props.modelValue, props.imageSrc],
-    ([open]) => {
-      if (open) {
-        initEditorWithImage()
-      }
-    }
-  )
-
-  onMounted(() => {
-    if (props.modelValue) {
-      initEditorWithImage()
-    }
-    window.addEventListener('keydown', handleKeydown)
-  })
-
-  onBeforeUnmount(() => {
-    window.removeEventListener('keydown', handleKeydown)
-  })
-
-  const deleteSelectedText = () => {
-    if (selectedTextId.value === null) return
-    const step = history.value[historyIndex.value]
-    if (!step) return
-    const filtered = workingTexts.value.filter(t => t.id !== selectedTextId.value)
-    selectedTextId.value = null
-    pushHistoryStep(step.bitmap, filtered)
-  }
-
-  const editSelectedText = () => {
-    if (selectedTextId.value === null) return
-    const target = workingTexts.value.find(t => t.id === selectedTextId.value)
-    if (!target) return
-    editingExistingTextId.value = target.id
-    textInputValue.value = target.text
-    textPosition.value = { x: target.x, y: target.y }
-    showTextPrompt.value = true
-    nextTick(() => textInputRef.value?.focus())
-  }
-
-  const handleKeydown = (e: KeyboardEvent) => {
-    if (!props.modelValue) return
-    if (showTextPrompt.value) return
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-      e.preventDefault()
-      if (e.shiftKey) redo()
-      else undo()
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-      e.preventDefault()
-      redo()
-    } else if (
-      (e.key === 'Delete' || e.key === 'Backspace') &&
-      selectedTextId.value !== null
-    ) {
-      e.preventDefault()
-      deleteSelectedText()
-    }
-  }
-
-  const getCanvasCoords = (e: PointerEvent): { x: number; y: number } => {
-    const canvas = canvasRef.value
-    if (!canvas) return { x: 0, y: 0 }
-    const rect = canvas.getBoundingClientRect()
-    const scaleX = canvas.width / (rect.width || 1)
-    const scaleY = canvas.height / (rect.height || 1)
-    return {
-      x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * scaleX)),
-      y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * scaleY)),
-    }
-  }
-
-  const findTextAtPoint = (pt: { x: number; y: number }): TextAnnotation | null => {
-    const canvas = canvasRef.value
-    if (!canvas) return null
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-
-    // Recorrer de arriba hacia abajo (último agregado primero)
-    for (let i = workingTexts.value.length - 1; i >= 0; i--) {
-      const item = workingTexts.value[i]
-      if (!item) continue
-      const m = getTextBoxMetrics(ctx, item, canvas.width, canvas.height)
-      if (
-        pt.x >= m.boxX - 4 &&
-        pt.x <= m.boxX + m.boxW + 4 &&
-        pt.y >= m.boxY - 4 &&
-        pt.y <= m.boxY + m.boxH + 4
-      ) {
-        return item
-      }
-    }
-    return null
   }
 
   const drawArrowShape = (
@@ -511,6 +259,487 @@
     ctx.lineJoin = 'round'
     ctx.strokeRect(rx, ry, rw, rh)
     ctx.restore()
+  }
+
+  const drawAnnotationsOnContext = (
+    ctx: CanvasRenderingContext2D,
+    annotations: Annotation[],
+    canvasW: number,
+    canvasH: number,
+    showSelectionOutline = true
+  ) => {
+    const scale = getScaleFactor()
+    for (const item of annotations) {
+      const isSelected = showSelectionOutline && item.id === selectedAnnotationId.value
+      const isHovered = showSelectionOutline && item.id === hoveredAnnotationId.value && !isSelected
+      const lineWidth = item.strokeSize * scale
+
+      if (item.type === 'text') {
+        const m = getTextBoxMetrics(ctx, item, canvasW, canvasH)
+        ctx.save()
+        ctx.font = `bold ${m.fontSize}px Arial, sans-serif`
+        ctx.textBaseline = 'top'
+
+        ctx.fillStyle =
+          item.color === '#000000' ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 42, 0.82)'
+        ctx.fillRect(m.boxX, m.boxY, m.boxW, m.boxH)
+
+        ctx.fillStyle = item.color
+        ctx.fillText(item.text, m.drawX, m.drawY)
+
+        if (isSelected || isHovered) {
+          ctx.strokeStyle = isSelected ? '#3b82f6' : 'rgba(148, 163, 184, 0.9)'
+          ctx.lineWidth = Math.max(2, 1.5 * scale)
+          ctx.setLineDash([5, 3])
+          ctx.strokeRect(m.boxX - 2, m.boxY - 2, m.boxW + 4, m.boxH + 4)
+        }
+        ctx.restore()
+      } else if (item.type === 'arrow') {
+        drawArrowShape(ctx, item.x1, item.y1, item.x2, item.y2, item.color, lineWidth)
+
+        if (isSelected) {
+          ctx.save()
+          // Línea guía discontinua
+          ctx.strokeStyle = '#3b82f6'
+          ctx.lineWidth = Math.max(1.5, 1 * scale)
+          ctx.setLineDash([4, 4])
+          ctx.beginPath()
+          ctx.moveTo(item.x1, item.y1)
+          ctx.lineTo(item.x2, item.y2)
+          ctx.stroke()
+
+          // Tiradores de control en los dos extremos
+          const hr = Math.max(6, 5 * scale)
+          ctx.setLineDash([])
+          ctx.fillStyle = '#3b82f6'
+          ctx.strokeStyle = '#ffffff'
+          ctx.lineWidth = 2
+
+          ctx.beginPath()
+          ctx.arc(item.x1, item.y1, hr, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+
+          ctx.beginPath()
+          ctx.arc(item.x2, item.y2, hr, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+          ctx.restore()
+        } else if (isHovered) {
+          ctx.save()
+          ctx.strokeStyle = 'rgba(59, 130, 246, 0.55)'
+          ctx.lineWidth = lineWidth + 5
+          ctx.lineCap = 'round'
+          ctx.setLineDash([6, 6])
+          ctx.beginPath()
+          ctx.moveTo(item.x1, item.y1)
+          ctx.lineTo(item.x2, item.y2)
+          ctx.stroke()
+          ctx.restore()
+        }
+      } else if (item.type === 'rect') {
+        drawRectShape(ctx, item.x1, item.y1, item.x2, item.y2, item.color, lineWidth)
+
+        if (isSelected || isHovered) {
+          const minX = Math.min(item.x1, item.x2)
+          const maxX = Math.max(item.x1, item.x2)
+          const minY = Math.min(item.y1, item.y2)
+          const maxY = Math.max(item.y1, item.y2)
+          const pad = Math.max(3, 2 * scale)
+
+          ctx.save()
+          ctx.strokeStyle = isSelected ? '#3b82f6' : 'rgba(148, 163, 184, 0.85)'
+          ctx.lineWidth = Math.max(2, 1.5 * scale)
+          ctx.setLineDash([5, 3])
+          ctx.strokeRect(minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2)
+
+          if (isSelected) {
+            ctx.setLineDash([])
+            ctx.fillStyle = '#3b82f6'
+            ctx.strokeStyle = '#ffffff'
+            ctx.lineWidth = 2
+            const hr = Math.max(5, 4 * scale)
+            const corners = [
+              { x: minX, y: minY },
+              { x: maxX, y: minY },
+              { x: minX, y: maxY },
+              { x: maxX, y: maxY },
+            ]
+            for (const c of corners) {
+              ctx.beginPath()
+              ctx.arc(c.x, c.y, hr, 0, Math.PI * 2)
+              ctx.fill()
+              ctx.stroke()
+            }
+          }
+          ctx.restore()
+        }
+      }
+    }
+  }
+
+  const renderCurrentSnapshot = (showSelectionOutline = true) => {
+    const canvas = canvasRef.value
+    const step = history.value[historyIndex.value]
+    if (!canvas || !step) return
+    if (canvas.width !== step.bitmap.width || canvas.height !== step.bitmap.height) {
+      canvas.width = step.bitmap.width
+      canvas.height = step.bitmap.height
+    }
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(step.bitmap, 0, 0)
+    drawAnnotationsOnContext(
+      ctx,
+      workingAnnotations.value,
+      canvas.width,
+      canvas.height,
+      showSelectionOutline
+    )
+  }
+
+  const getCurrentBitmapClone = (): HTMLCanvasElement | null => {
+    const step = history.value[historyIndex.value]
+    if (!step) return null
+    return cloneCanvas(step.bitmap)
+  }
+
+  const pushHistoryStep = (newBitmap: HTMLCanvasElement, newAnnotations: Annotation[]) => {
+    const nextList = history.value.slice(0, historyIndex.value + 1)
+    nextList.push({
+      bitmap: cloneCanvas(newBitmap),
+      annotations: cloneAnnotations(newAnnotations),
+    })
+    if (nextList.length > 25) {
+      nextList.shift()
+    }
+    history.value = nextList
+    historyIndex.value = nextList.length - 1
+    workingAnnotations.value = cloneAnnotations(newAnnotations)
+    renderCurrentSnapshot()
+  }
+
+  const syncFromHistoryStep = () => {
+    const step = history.value[historyIndex.value]
+    if (!step) return
+    workingAnnotations.value = cloneAnnotations(step.annotations)
+    if (
+      selectedAnnotationId.value !== null &&
+      !workingAnnotations.value.some(a => a.id === selectedAnnotationId.value)
+    ) {
+      selectedAnnotationId.value = null
+    }
+    renderCurrentSnapshot()
+  }
+
+  const undo = () => {
+    if (!canUndo()) return
+    cropRect.value = null
+    showTextPrompt.value = false
+    historyIndex.value -= 1
+    syncFromHistoryStep()
+  }
+
+  const redo = () => {
+    if (!canRedo()) return
+    cropRect.value = null
+    showTextPrompt.value = false
+    historyIndex.value += 1
+    syncFromHistoryStep()
+  }
+
+  const resetToOriginal = () => {
+    if (history.value.length <= 1) return
+    cropRect.value = null
+    showTextPrompt.value = false
+    selectedAnnotationId.value = null
+    hoveredAnnotationId.value = null
+    historyIndex.value = 0
+    syncFromHistoryStep()
+  }
+
+  const selectTool = (tool: ToolMode) => {
+    activeTool.value = tool
+    cropRect.value = null
+    showTextPrompt.value = false
+    renderCurrentSnapshot()
+  }
+
+  const setColor = (colorVal: string) => {
+    activeColor.value = colorVal
+    if (selectedAnnotationId.value !== null) {
+      const target = workingAnnotations.value.find(a => a.id === selectedAnnotationId.value)
+      const step = history.value[historyIndex.value]
+      if (target && step && target.color !== colorVal) {
+        target.color = colorVal
+        pushHistoryStep(step.bitmap, workingAnnotations.value)
+      }
+    }
+  }
+
+  const setStrokeSize = (sizeVal: number) => {
+    strokeSize.value = sizeVal
+    if (selectedAnnotationId.value !== null) {
+      const target = workingAnnotations.value.find(a => a.id === selectedAnnotationId.value)
+      const step = history.value[historyIndex.value]
+      if (target && step && target.strokeSize !== sizeVal) {
+        target.strokeSize = sizeVal
+        if (target.type === 'text') {
+          ;(target as TextAnnotation).sizeLevel = sizeVal
+        }
+        pushHistoryStep(step.bitmap, workingAnnotations.value)
+      }
+    }
+  }
+
+  const loadImageObject = (src: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image()
+      if (!src.startsWith('blob:') && !src.startsWith('data:')) {
+        img.crossOrigin = 'anonymous'
+      }
+      img.onload = () => resolve(img)
+      img.onerror = err => reject(err)
+      img.src = src
+    })
+  }
+
+  const initEditorWithImage = async () => {
+    if (!props.modelValue || !props.imageSrc) return
+    isLoading.value = true
+    loadError.value = ''
+    history.value = []
+    historyIndex.value = -1
+    workingAnnotations.value = []
+    selectedAnnotationId.value = null
+    hoveredAnnotationId.value = null
+    cropRect.value = null
+    showTextPrompt.value = false
+
+    let tempBlobUrl: string | null = null
+    try {
+      let img: HTMLImageElement
+      try {
+        img = await loadImageObject(props.imageSrc)
+      } catch {
+        const resp = await fetch(props.imageSrc)
+        const blob = await resp.blob()
+        tempBlobUrl = URL.createObjectURL(blob)
+        img = await loadImageObject(tempBlobUrl)
+      }
+
+      await nextTick()
+      const canvas = canvasRef.value
+      if (!canvas) return
+
+      const maxDim = 1600
+      let w = img.naturalWidth || img.width || 800
+      let h = img.naturalHeight || img.height || 600
+      if (w > maxDim || h > maxDim) {
+        const ratio = Math.min(maxDim / w, maxDim / h)
+        w = Math.round(w * ratio)
+        h = Math.round(h * ratio)
+      }
+
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.clearRect(0, 0, w, h)
+      ctx.drawImage(img, 0, 0, w, h)
+
+      const firstBitmap = cloneCanvas(canvas)
+      history.value = [{ bitmap: firstBitmap, annotations: [] }]
+      historyIndex.value = 0
+      workingAnnotations.value = []
+    } catch {
+      loadError.value = 'No se pudo cargar la imagen para editar.'
+    } finally {
+      if (tempBlobUrl) {
+        URL.revokeObjectURL(tempBlobUrl)
+      }
+      isLoading.value = false
+    }
+  }
+
+  watch(
+    () => [props.modelValue, props.imageSrc],
+    ([open]) => {
+      if (open) {
+        initEditorWithImage()
+      }
+    }
+  )
+
+  onMounted(() => {
+    if (props.modelValue) {
+      initEditorWithImage()
+    }
+    window.addEventListener('keydown', handleKeydown)
+  })
+
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', handleKeydown)
+  })
+
+  const deleteSelectedAnnotation = () => {
+    if (selectedAnnotationId.value === null) return
+    const step = history.value[historyIndex.value]
+    if (!step) return
+    const filtered = workingAnnotations.value.filter(a => a.id !== selectedAnnotationId.value)
+    selectedAnnotationId.value = null
+    pushHistoryStep(step.bitmap, filtered)
+  }
+
+  const editSelectedText = () => {
+    if (!selectedAnnotation.value || selectedAnnotation.value.type !== 'text') return
+    const target = selectedAnnotation.value as TextAnnotation
+    editingExistingTextId.value = target.id
+    textInputValue.value = target.text
+    textPosition.value = { x: target.x, y: target.y }
+    showTextPrompt.value = true
+    nextTick(() => textInputRef.value?.focus())
+  }
+
+  const handleKeydown = (e: KeyboardEvent) => {
+    if (!props.modelValue) return
+    if (showTextPrompt.value) return
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      if (e.shiftKey) redo()
+      else undo()
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      e.preventDefault()
+      redo()
+    } else if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      selectedAnnotationId.value !== null
+    ) {
+      e.preventDefault()
+      deleteSelectedAnnotation()
+    }
+  }
+
+  const getCanvasCoords = (e: PointerEvent): { x: number; y: number } => {
+    const canvas = canvasRef.value
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = canvas.width / (rect.width || 1)
+    const scaleY = canvas.height / (rect.height || 1)
+    return {
+      x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * scaleX)),
+      y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * scaleY)),
+    }
+  }
+
+  const hitTestHandle = (px: number, py: number, hx: number, hy: number, radius: number): boolean => {
+    return Math.hypot(px - hx, py - hy) <= radius
+  }
+
+  const findAnnotationAtPoint = (
+    pt: { x: number; y: number }
+  ): { annotation: Annotation; handle: DragHandle } | null => {
+    const canvas = canvasRef.value
+    if (!canvas) return null
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    const scale = getScaleFactor()
+    const handleRadius = Math.max(10, 8 * scale)
+
+    // 1. Si hay una anotación seleccionada, evaluar primero sus tiradores de control
+    if (selectedAnnotation.value) {
+      const sel = selectedAnnotation.value
+      if (sel.type === 'arrow') {
+        if (hitTestHandle(pt.x, pt.y, sel.x1, sel.y1, handleRadius)) {
+          return { annotation: sel, handle: 'arrow-start' }
+        }
+        if (hitTestHandle(pt.x, pt.y, sel.x2, sel.y2, handleRadius)) {
+          return { annotation: sel, handle: 'arrow-end' }
+        }
+      } else if (sel.type === 'rect') {
+        const minX = Math.min(sel.x1, sel.x2)
+        const maxX = Math.max(sel.x1, sel.x2)
+        const minY = Math.min(sel.y1, sel.y2)
+        const maxY = Math.max(sel.y1, sel.y2)
+        if (hitTestHandle(pt.x, pt.y, minX, minY, handleRadius)) {
+          return { annotation: sel, handle: 'rect-nw' }
+        }
+        if (hitTestHandle(pt.x, pt.y, maxX, minY, handleRadius)) {
+          return { annotation: sel, handle: 'rect-ne' }
+        }
+        if (hitTestHandle(pt.x, pt.y, minX, maxY, handleRadius)) {
+          return { annotation: sel, handle: 'rect-sw' }
+        }
+        if (hitTestHandle(pt.x, pt.y, maxX, maxY, handleRadius)) {
+          return { annotation: sel, handle: 'rect-se' }
+        }
+      }
+    }
+
+    // 2. Evaluar de arriba hacia abajo (último agregado primero)
+    for (let i = workingAnnotations.value.length - 1; i >= 0; i--) {
+      const item = workingAnnotations.value[i]
+      if (!item) continue
+
+      if (item.type === 'text') {
+        const m = getTextBoxMetrics(ctx, item, canvas.width, canvas.height)
+        if (
+          pt.x >= m.boxX - 4 &&
+          pt.x <= m.boxX + m.boxW + 4 &&
+          pt.y >= m.boxY - 4 &&
+          pt.y <= m.boxY + m.boxH + 4
+        ) {
+          return { annotation: item, handle: 'move' }
+        }
+      } else if (item.type === 'arrow') {
+        const dx = item.x2 - item.x1
+        const dy = item.y2 - item.y1
+        const lenSq = dx * dx + dy * dy
+        let dist = 0
+        if (lenSq === 0) {
+          dist = Math.hypot(pt.x - item.x1, pt.y - item.y1)
+        } else {
+          const t = Math.max(0, Math.min(1, ((pt.x - item.x1) * dx + (pt.y - item.y1) * dy) / lenSq))
+          const projX = item.x1 + t * dx
+          const projY = item.y1 + t * dy
+          dist = Math.hypot(pt.x - projX, pt.y - projY)
+        }
+        const hitDist = Math.max(14, (item.strokeSize * scale) / 2 + 10)
+        if (dist <= hitDist) {
+          return { annotation: item, handle: 'move' }
+        }
+      } else if (item.type === 'rect') {
+        const minX = Math.min(item.x1, item.x2)
+        const maxX = Math.max(item.x1, item.x2)
+        const minY = Math.min(item.y1, item.y2)
+        const maxY = Math.max(item.y1, item.y2)
+        const tol = Math.max(12, (item.strokeSize * scale) / 2 + 8)
+
+        const isInside =
+          pt.x >= minX - 4 && pt.x <= maxX + 4 && pt.y >= minY - 4 && pt.y <= maxY + 4
+        // Si ya está seleccionado, mover haciendo clic adentro o en el borde
+        if (selectedAnnotationId.value === item.id && isInside) {
+          return { annotation: item, handle: 'move' }
+        }
+
+        // Si está cerca del borde perimetral o es un recuadro pequeño
+        const nearBorderX =
+          (Math.abs(pt.x - minX) <= tol || Math.abs(pt.x - maxX) <= tol) &&
+          pt.y >= minY - tol &&
+          pt.y <= maxY + tol
+        const nearBorderY =
+          (Math.abs(pt.y - minY) <= tol || Math.abs(pt.y - maxY) <= tol) &&
+          pt.x >= minX - tol &&
+          pt.x <= maxX + tol
+        const isSmallBox = maxX - minX <= 70 && maxY - minY <= 70 && isInside
+
+        if (nearBorderX || nearBorderY || isSmallBox) {
+          return { annotation: item, handle: 'move' }
+        }
+      }
+    }
+    return null
   }
 
   const applyPixelateRegion = (
@@ -581,28 +810,27 @@
     if (!canvas || isLoading.value) return
     const pt = getCanvasCoords(e)
 
-    // Si el usuario hace clic sobre un texto ya colocado (en cualquier modo excepto recorte),
-    // permite seleccionarlo y arrastrarlo libremente de lugar
+    // Si el usuario hace clic sobre un elemento existente (flecha, recuadro o texto),
+    // permite seleccionarlo y moverlo / modificarlo libremente
     if (activeTool.value !== 'crop') {
-      const hitText = findTextAtPoint(pt)
-      if (hitText) {
-        selectedTextId.value = hitText.id
-        activeColor.value = hitText.color
-        strokeSize.value = hitText.sizeLevel
-        isDraggingText.value = true
-        textDragMoved.value = false
+      const hit = findAnnotationAtPoint(pt)
+      if (hit) {
+        selectedAnnotationId.value = hit.annotation.id
+        activeColor.value = hit.annotation.color
+        strokeSize.value = hit.annotation.strokeSize
+        isDragging.value = true
+        dragMoved.value = false
+        dragHandle.value = hit.handle
+        dragStartPt.value = { x: pt.x, y: pt.y }
+        initialAnnotationCopy.value = { ...hit.annotation }
         isPointerDown.value = true
-        textDragOffset.value = {
-          dx: pt.x - hitText.x,
-          dy: pt.y - hitText.y,
-        }
         canvas.setPointerCapture(e.pointerId)
         renderCurrentSnapshot()
         return
       }
     }
 
-    selectedTextId.value = null
+    selectedAnnotationId.value = null
     renderCurrentSnapshot()
 
     if (activeTool.value === 'text') {
@@ -629,26 +857,76 @@
     if (!canvas) return
     const pt = getCanvasCoords(e)
 
-    if (!isPointerDown.value) {
-      const hit = activeTool.value !== 'crop' ? findTextAtPoint(pt) : null
-      const hitId = hit ? hit.id : null
-      if (hoveredTextId.value !== hitId) {
-        hoveredTextId.value = hitId
+    if (!isPointerDown.value && !isDragging.value) {
+      const hit = activeTool.value !== 'crop' ? findAnnotationAtPoint(pt) : null
+      const hitId = hit ? hit.annotation.id : null
+      if (hoveredAnnotationId.value !== hitId) {
+        hoveredAnnotationId.value = hitId
         renderCurrentSnapshot()
       }
       return
     }
 
-    if (isDraggingText.value && selectedTextId.value !== null) {
-      const target = workingTexts.value.find(t => t.id === selectedTextId.value)
-      if (target) {
-        const nextX = Math.max(8, Math.min(canvas.width - 20, pt.x - textDragOffset.value.dx))
-        const nextY = Math.max(8, Math.min(canvas.height - 20, pt.y - textDragOffset.value.dy))
-        if (Math.abs(nextX - target.x) > 1 || Math.abs(nextY - target.y) > 1) {
-          textDragMoved.value = true
+    if (isDragging.value && selectedAnnotationId.value !== null) {
+      const target = workingAnnotations.value.find(a => a.id === selectedAnnotationId.value)
+      const init = initialAnnotationCopy.value
+      if (target && init) {
+        const dx = pt.x - dragStartPt.value.x
+        const dy = pt.y - dragStartPt.value.y
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+          dragMoved.value = true
         }
-        target.x = nextX
-        target.y = nextY
+
+        if (target.type === 'text' && init.type === 'text') {
+          target.x = Math.max(8, Math.min(canvas.width - 20, init.x + dx))
+          target.y = Math.max(8, Math.min(canvas.height - 20, init.y + dy))
+        } else if (target.type === 'arrow' && init.type === 'arrow') {
+          if (dragHandle.value === 'move') {
+            target.x1 = init.x1 + dx
+            target.y1 = init.y1 + dy
+            target.x2 = init.x2 + dx
+            target.y2 = init.y2 + dy
+          } else if (dragHandle.value === 'arrow-start') {
+            target.x1 = init.x1 + dx
+            target.y1 = init.y1 + dy
+          } else if (dragHandle.value === 'arrow-end') {
+            target.x2 = init.x2 + dx
+            target.y2 = init.y2 + dy
+          }
+        } else if (target.type === 'rect' && init.type === 'rect') {
+          if (dragHandle.value === 'move') {
+            target.x1 = init.x1 + dx
+            target.y1 = init.y1 + dy
+            target.x2 = init.x2 + dx
+            target.y2 = init.y2 + dy
+          } else {
+            const minX = Math.min(init.x1, init.x2)
+            const maxX = Math.max(init.x1, init.x2)
+            const minY = Math.min(init.y1, init.y2)
+            const maxY = Math.max(init.y1, init.y2)
+            if (dragHandle.value === 'rect-nw') {
+              target.x1 = minX + dx
+              target.y1 = minY + dy
+              target.x2 = maxX
+              target.y2 = maxY
+            } else if (dragHandle.value === 'rect-ne') {
+              target.x1 = minX
+              target.y1 = minY + dy
+              target.x2 = maxX + dx
+              target.y2 = maxY
+            } else if (dragHandle.value === 'rect-sw') {
+              target.x1 = minX + dx
+              target.y1 = minY
+              target.x2 = maxX
+              target.y2 = maxY + dy
+            } else if (dragHandle.value === 'rect-se') {
+              target.x1 = minX
+              target.y1 = minY
+              target.x2 = maxX + dx
+              target.y2 = maxY + dy
+            }
+          }
+        }
         renderCurrentSnapshot()
       }
       return
@@ -717,8 +995,8 @@
       )
     }
 
-    // Dibujar textos encima
-    drawTextsOnContext(ctx, workingTexts.value, canvas.width, canvas.height, true)
+    // Dibujar todas las anotaciones existentes encima
+    drawAnnotationsOnContext(ctx, workingAnnotations.value, canvas.width, canvas.height, true)
 
     if (activeTool.value === 'crop') {
       const rx = Math.min(startPoint.value.x, pt.x)
@@ -731,23 +1009,25 @@
   }
 
   const onPointerUp = (e: PointerEvent) => {
-    if (!isPointerDown.value) return
-    isPointerDown.value = false
+    if (!isPointerDown.value && !isDragging.value) return
     const canvas = canvasRef.value
     if (!canvas) return
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId)
     }
 
-    if (isDraggingText.value) {
-      isDraggingText.value = false
+    if (isDragging.value) {
+      isDragging.value = false
+      isPointerDown.value = false
       const step = history.value[historyIndex.value]
-      if (textDragMoved.value && step) {
-        pushHistoryStep(step.bitmap, workingTexts.value)
+      if (dragMoved.value && step) {
+        pushHistoryStep(step.bitmap, workingAnnotations.value)
       }
-      textDragMoved.value = false
+      dragMoved.value = false
       return
     }
+
+    isPointerDown.value = false
 
     const ctx = canvas.getContext('2d')
     const baseBitmap = getCurrentBitmapClone()
@@ -793,23 +1073,26 @@
           bCtx.stroke()
         }
         bCtx.restore()
-        pushHistoryStep(baseBitmap, workingTexts.value)
+        pushHistoryStep(baseBitmap, workingAnnotations.value)
       } else {
         renderCurrentSnapshot()
       }
       freehandPoints.value = []
     } else if (activeTool.value === 'arrow') {
       if (Math.hypot(pt.x - startPoint.value.x, pt.y - startPoint.value.y) >= 8) {
-        drawArrowShape(
-          bCtx,
-          startPoint.value.x,
-          startPoint.value.y,
-          pt.x,
-          pt.y,
-          activeColor.value,
-          lineWidth
-        )
-        pushHistoryStep(baseBitmap, workingTexts.value)
+        const newArrow: ArrowAnnotation = {
+          id: nextAnnotationId++,
+          type: 'arrow',
+          color: activeColor.value,
+          strokeSize: strokeSize.value,
+          x1: startPoint.value.x,
+          y1: startPoint.value.y,
+          x2: pt.x,
+          y2: pt.y,
+        }
+        const nextAnnotations = [...workingAnnotations.value, newArrow]
+        selectedAnnotationId.value = newArrow.id
+        pushHistoryStep(baseBitmap, nextAnnotations)
       } else {
         renderCurrentSnapshot()
       }
@@ -818,16 +1101,19 @@
         Math.abs(pt.x - startPoint.value.x) >= 6 &&
         Math.abs(pt.y - startPoint.value.y) >= 6
       ) {
-        drawRectShape(
-          bCtx,
-          startPoint.value.x,
-          startPoint.value.y,
-          pt.x,
-          pt.y,
-          activeColor.value,
-          lineWidth
-        )
-        pushHistoryStep(baseBitmap, workingTexts.value)
+        const newRect: RectAnnotation = {
+          id: nextAnnotationId++,
+          type: 'rect',
+          color: activeColor.value,
+          strokeSize: strokeSize.value,
+          x1: startPoint.value.x,
+          y1: startPoint.value.y,
+          x2: pt.x,
+          y2: pt.y,
+        }
+        const nextAnnotations = [...workingAnnotations.value, newRect]
+        selectedAnnotationId.value = newRect.id
+        pushHistoryStep(baseBitmap, nextAnnotations)
       } else {
         renderCurrentSnapshot()
       }
@@ -845,7 +1131,7 @@
           pt.y,
           false
         )
-        pushHistoryStep(baseBitmap, workingTexts.value)
+        pushHistoryStep(baseBitmap, workingAnnotations.value)
       } else {
         renderCurrentSnapshot()
       }
@@ -874,17 +1160,38 @@
     if (!cCtx) return
     cCtx.drawImage(step.bitmap, rx, ry, rw, rh, 0, 0, rw, rh)
 
-    // Ajustar coordenadas de los textos que queden dentro del recorte
-    const shiftedTexts = workingTexts.value
-      .map(t => ({
-        ...t,
-        x: t.x - rx,
-        y: t.y - ry,
-      }))
-      .filter(t => t.x >= 0 && t.x <= rw && t.y >= 0 && t.y <= rh)
+    // Ajustar coordenadas de todas las anotaciones
+    const shiftedAnnotations = workingAnnotations.value
+      .map(ann => {
+        if (ann.type === 'text') {
+          return {
+            ...ann,
+            x: ann.x - rx,
+            y: ann.y - ry,
+          }
+        } else {
+          return {
+            ...ann,
+            x1: ann.x1 - rx,
+            y1: ann.y1 - ry,
+            x2: ann.x2 - rx,
+            y2: ann.y2 - ry,
+          }
+        }
+      })
+      .filter(ann => {
+        if (ann.type === 'text') {
+          return ann.x >= 0 && ann.x <= rw && ann.y >= 0 && ann.y <= rh
+        }
+        const minX = Math.min(ann.x1, ann.x2)
+        const maxX = Math.max(ann.x1, ann.x2)
+        const minY = Math.min(ann.y1, ann.y2)
+        const maxY = Math.max(ann.y1, ann.y2)
+        return maxX >= 0 && minX <= rw && maxY >= 0 && minY <= rh
+      })
 
     cropRect.value = null
-    pushHistoryStep(croppedBitmap, shiftedTexts)
+    pushHistoryStep(croppedBitmap, shiftedAnnotations)
     activeTool.value = 'arrow'
   }
 
@@ -917,13 +1224,25 @@
     rCtx.drawImage(step.bitmap, -oldW / 2, -oldH / 2)
     rCtx.restore()
 
-    const rotatedTexts = workingTexts.value.map(t => ({
-      ...t,
-      x: Math.max(10, Math.min(newW - 20, oldH - t.y)),
-      y: Math.max(10, Math.min(newH - 20, t.x)),
-    }))
+    const rotatedAnnotations = workingAnnotations.value.map(ann => {
+      if (ann.type === 'text') {
+        return {
+          ...ann,
+          x: Math.max(10, Math.min(newW - 20, oldH - ann.y)),
+          y: Math.max(10, Math.min(newH - 20, ann.x)),
+        }
+      } else {
+        return {
+          ...ann,
+          x1: Math.max(0, Math.min(newW, oldH - ann.y1)),
+          y1: Math.max(0, Math.min(newH, ann.x1)),
+          x2: Math.max(0, Math.min(newW, oldH - ann.y2)),
+          y2: Math.max(0, Math.min(newH, ann.x2)),
+        }
+      }
+    })
 
-    pushHistoryStep(rotatedBitmap, rotatedTexts)
+    pushHistoryStep(rotatedBitmap, rotatedAnnotations)
   }
 
   const confirmTextInsert = () => {
@@ -936,13 +1255,16 @@
     }
 
     if (editingExistingTextId.value !== null) {
-      const target = workingTexts.value.find(t => t.id === editingExistingTextId.value)
+      const target = workingAnnotations.value.find(
+        a => a.id === editingExistingTextId.value && a.type === 'text'
+      ) as TextAnnotation | undefined
       if (target) {
         target.text = text
         target.color = activeColor.value
+        target.strokeSize = strokeSize.value
         target.sizeLevel = strokeSize.value
-        selectedTextId.value = target.id
-        pushHistoryStep(step.bitmap, workingTexts.value)
+        selectedAnnotationId.value = target.id
+        pushHistoryStep(step.bitmap, workingAnnotations.value)
       }
       editingExistingTextId.value = null
       textInputValue.value = ''
@@ -950,16 +1272,18 @@
     }
 
     const newItem: TextAnnotation = {
-      id: nextTextId++,
+      id: nextAnnotationId++,
+      type: 'text',
       text,
       x: textPosition.value.x,
       y: textPosition.value.y,
       color: activeColor.value,
+      strokeSize: strokeSize.value,
       sizeLevel: strokeSize.value,
     }
-    const nextTexts = [...workingTexts.value, newItem]
-    selectedTextId.value = newItem.id
-    pushHistoryStep(step.bitmap, nextTexts)
+    const nextAnnotations = [...workingAnnotations.value, newItem]
+    selectedAnnotationId.value = newItem.id
+    pushHistoryStep(step.bitmap, nextAnnotations)
     textInputValue.value = ''
   }
 
@@ -972,7 +1296,8 @@
   const closeEditor = () => {
     cropRect.value = null
     showTextPrompt.value = false
-    selectedTextId.value = null
+    selectedAnnotationId.value = null
+    hoveredAnnotationId.value = null
     emit('update:modelValue', false)
   }
 
@@ -981,8 +1306,8 @@
     if (!canvas) return
 
     cropRect.value = null
-    selectedTextId.value = null
-    hoveredTextId.value = null
+    selectedAnnotationId.value = null
+    hoveredAnnotationId.value = null
     // Renderizar sin bordes de selección antes de exportar
     renderCurrentSnapshot(false)
 
@@ -1144,10 +1469,10 @@
         </div>
       </header>
 
-      <!-- Sub-barra de color, grosor y acciones sobre textos o recortes -->
+      <!-- Sub-barra de color, grosor y acciones sobre elementos seleccionados o recortes -->
       <div class="cr-subbar">
         <div
-          v-if="['draw', 'arrow', 'rect', 'text'].includes(activeTool) || selectedTextId !== null"
+          v-if="['draw', 'arrow', 'rect', 'text'].includes(activeTool) || selectedAnnotation !== null"
           class="cr-style-controls"
         >
           <div class="cr-color-group">
@@ -1166,7 +1491,11 @@
 
           <div class="cr-size-group">
             <span class="cr-subbar-label">
-              {{ activeTool === 'text' || selectedTextId !== null ? 'Tamaño:' : 'Grosor:' }}
+              {{
+                selectedAnnotation?.type === 'text' || (!selectedAnnotation && activeTool === 'text')
+                  ? 'Tamaño:'
+                  : 'Grosor:'
+              }}
             </span>
             <button
               v-for="s in strokeSizes"
@@ -1180,12 +1509,22 @@
             </button>
           </div>
 
-          <div v-if="selectedTextId !== null" class="cr-text-selected-actions">
-            <button type="button" class="cr-action-secondary" @click="editSelectedText">
+          <div v-if="selectedAnnotation !== null" class="cr-text-selected-actions">
+            <button
+              v-if="selectedAnnotation.type === 'text'"
+              type="button"
+              class="cr-action-secondary"
+              @click="editSelectedText"
+            >
               <Pencil :size="14" /> Editar texto
             </button>
-            <button type="button" class="cr-action-danger" @click="deleteSelectedText">
-              <Trash2 :size="14" /> Quitar texto
+            <button
+              type="button"
+              class="cr-action-danger"
+              @click="deleteSelectedAnnotation"
+            >
+              <Trash2 :size="14" />
+              <span>{{ deleteBtnLabel }}</span>
             </button>
           </div>
         </div>
@@ -1212,8 +1551,16 @@
           </template>
         </div>
 
-        <div v-if="activeTool === 'text' && !showTextPrompt" class="cr-hint-text">
-          Haz clic para agregar texto, o arrastra cualquier texto colocado para moverlo de lugar.
+        <div v-if="selectedAnnotation === null && !showTextPrompt" class="cr-hint-text">
+          <span v-if="activeTool === 'text'">
+            Haz clic para agregar texto, o haz clic en cualquier elemento colocado para moverlo.
+          </span>
+          <span v-else-if="activeTool === 'arrow'">
+            Arrastra para dibujar una flecha. Puedes hacer clic sobre cualquier flecha colocada para moverla o ajustarla.
+          </span>
+          <span v-else-if="activeTool === 'rect'">
+            Arrastra para dibujar un recuadro. Puedes hacer clic sobre cualquier recuadro para moverlo o cambiar su tamaño.
+          </span>
         </div>
       </div>
 
@@ -1244,7 +1591,9 @@
           v-show="!isLoading && !loadError"
           ref="canvasRef"
           class="cr-canvas"
-          :class="{ 'cursor-move': hoveredTextId !== null || isDraggingText }"
+          :class="{
+            'cursor-move': isDragging || hoveredAnnotationId !== null,
+          }"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
