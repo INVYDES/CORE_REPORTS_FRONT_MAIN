@@ -15,11 +15,13 @@
   } from 'lucide-vue-next'
   import client from '../../../api/client'
   import { formatLocalDateTime } from '../../../utils/reportMeta'
+  import { useToast } from 'vue-toastification'
   import { useAuthStore } from '../../../stores/authStore'
   import { storeToRefs } from 'pinia'
 
   const authStore = useAuthStore()
   const { currentUser } = storeToRefs(authStore)
+  const toast = useToast()
 
   const route = useRoute()
   const router = useRouter()
@@ -154,9 +156,9 @@
       const wasOpen = ticket.value.estatus === 'Abierto'
       applyTicket(raw)
       if (wasOpen && ticket.value) ticket.value.estatus = 'En Proceso'
-      alert(`Ticket asignado exitosamente a ${tech.nombre} ${tech.apellidos}`)
+      toast.success(`Ticket asignado exitosamente a ${tech.nombre} ${tech.apellidos}`)
     } catch (e: any) {
-      alert(e?.response?.data?.message || 'No se pudo asignar el ticket')
+      toast.error(e?.response?.data?.message || 'No se pudo asignar el ticket')
     } finally {
       saving.value = false
     }
