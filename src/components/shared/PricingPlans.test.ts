@@ -14,9 +14,9 @@ describe('PricingPlans', () => {
 
     expect(cards).toHaveLength(5)
     expect(wrapper.text()).toContain('Gratis')
-    expect(wrapper.text()).toContain('$399')
-    expect(wrapper.text()).toContain('$699')
-    expect(wrapper.text()).toContain('$1,999')
+    expect(wrapper.text()).toContain('$849')
+    expect(wrapper.text()).toContain('$1,499')
+    expect(wrapper.text()).toContain('$4,050')
     expect(wrapper.text()).toContain('A la medida')
     expect(wrapper.find('.price-card.featured').text()).toContain('10 usuarios')
     expect(wrapper.find('.price-card.featured').text()).toContain('Más elegido')
@@ -28,9 +28,9 @@ describe('PricingPlans', () => {
 
     await botones[1]!.trigger('click')
 
-    expect(wrapper.text()).toContain('$3,990')
-    expect(wrapper.text()).toContain('$6,990')
-    expect(wrapper.text()).toContain('$19,990')
+    expect(wrapper.text()).toContain('$9,339')
+    expect(wrapper.text()).toContain('$16,489')
+    expect(wrapper.text()).toContain('$44,550')
 
     await wrapper.findAll('.price-card')[1]!.find('.plan-cta').trigger('click')
 

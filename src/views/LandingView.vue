@@ -112,19 +112,19 @@
           {
             '@type': 'Offer',
             name: t('landing.pricing.plans.plan5.name'),
-            price: '399',
+            price: '849',
             priceCurrency: 'MXN',
           },
           {
             '@type': 'Offer',
             name: t('landing.pricing.plans.plan10.name'),
-            price: '699',
+            price: '1499',
             priceCurrency: 'MXN',
           },
           {
             '@type': 'Offer',
             name: t('landing.pricing.plans.plan30.name'),
-            price: '1999',
+            price: '4050',
             priceCurrency: 'MXN',
           },
         ],

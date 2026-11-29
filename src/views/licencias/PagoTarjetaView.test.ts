@@ -33,7 +33,7 @@ const createMock = vi.fn(async (_tipo: string, _contenedor: string, opciones: an
 const intento = {
   estado: 'pendiente',
   plan: '10 usuarios - Mensual',
-  monto: 699,
+  monto: 1499,
   moneda: 'MXN',
   empresa: 'Empresa Demo',
   email: 'ana@empresa.mx',
@@ -61,10 +61,10 @@ describe('PagoTarjetaView', () => {
 
     expect(getMock).toHaveBeenCalledWith('/licencias/intento/tj_abc')
     expect(wrapper.find('[data-test="resumen-pago"]').text()).toContain('10 usuarios - Mensual')
-    expect(wrapper.find('[data-test="resumen-pago"]').text()).toContain('699')
+    expect(wrapper.find('[data-test="resumen-pago"]').text()).toContain('1,499')
     expect((window as any).MercadoPago).toHaveBeenCalledWith('TEST-public-key', { locale: 'es-MX' })
     expect(createMock.mock.calls[0]![0]).toBe('cardPayment')
-    expect(opcionesBrick.initialization.amount).toBe(699)
+    expect(opcionesBrick.initialization.amount).toBe(1499)
     expect(opcionesBrick.customization.paymentMethods.maxInstallments).toBe(1)
   })
 

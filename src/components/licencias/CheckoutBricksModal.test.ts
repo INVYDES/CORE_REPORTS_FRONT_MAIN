@@ -45,7 +45,7 @@ describe('CheckoutBricksModal', () => {
               success: true,
               data: {
                 public_key: 'TEST-pub-mlm-123',
-                amount: 399,
+                amount: 849,
                 currency: 'MXN',
                 preference_id: 'pref-xyz-1',
                 plan_id: 2,
@@ -71,7 +71,7 @@ describe('CheckoutBricksModal', () => {
                 status_detail: 'accredited',
                 estado_local: 'aprobado',
                 external_reference: 'dep_7_plan_2_mensual',
-                monto: 399,
+                monto: 849,
                 moneda: 'MXN',
                 licencia_activada: true,
                 ticket_url: null,
@@ -100,7 +100,7 @@ describe('CheckoutBricksModal', () => {
           nombre: '5 usuarios - Mensual',
           periodo: 'mensual',
           dependenciaId: 7,
-          montoVisual: 399,
+          montoVisual: 849,
         },
       },
     })
@@ -113,7 +113,7 @@ describe('CheckoutBricksModal', () => {
       'mp-payment-brick-container',
       expect.objectContaining({
         initialization: expect.objectContaining({
-          amount: 399,
+          amount: 849,
           preferenceId: 'pref-xyz-1',
         }),
       })
