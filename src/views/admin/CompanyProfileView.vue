@@ -372,43 +372,38 @@
 
   const planKey = (plan: any) => plan?.token || plan?.codigo || plan?.id
 
+  const plansError = ref(false)
+
+  const esPlanGratis = (plan: any) => plan?.codigo === 'trial' || Number(plan?.precio) === 0
+  const precioDePlan = (plan: any) =>
+    plan?.tipo === 'anual' && plan?.precio_anual ? Number(plan.precio_anual) : Number(plan?.precio || 0)
+  const periodoDePlan = (plan: any) => (plan?.tipo === 'anual' ? 'año' : 'mes')
+  const usuariosDePlan = (plan: any) => plan?.max_usuarios ?? plan?.limite_usuarios ?? null
+  // Reparto del plan: N administradores y el resto técnicos.
+  const repartoDePlan = (plan: any) => {
+    const total = Number(usuariosDePlan(plan) || 0)
+    const admins = Number(plan?.max_admins || 0)
+    if (!total || !admins) return null
+    const tecnicos = Math.max(total - admins, 0)
+    return `${admins} ${admins === 1 ? 'admin' : 'admins'} + ${tecnicos} ${tecnicos === 1 ? 'técnico' : 'técnicos'}`
+  }
+  const reportesDePlan = (plan: any) => {
+    const n = Number(plan?.max_reportes_mensuales ?? plan?.limite_reportes_mensuales ?? 0)
+    if (!n) return null
+    return n >= 99999 ? 'Reportes ilimitados' : `${n.toLocaleString('es-MX')} reportes/mes`
+  }
+
+  // Sin planes inventados: si la API falla se avisa en el modal.
   const loadPlans = async () => {
+    plansError.value = false
     try {
       const res = await client.get('/licencias/disponibles').then(r => r.data)
       const list = res.data || res || []
-      if (Array.isArray(list) && list.length > 0) {
-        availablePlans.value = list
-        return
-      }
+      availablePlans.value = Array.isArray(list) ? list : []
     } catch {
-      /* fallback */
+      availablePlans.value = []
+      plansError.value = true
     }
-    availablePlans.value = [
-      {
-        id: 1,
-        nombre: 'Plan Básico',
-        tipo: 'mensual',
-        precio: 499,
-        limite_usuarios: 5,
-        limite_reportes_mensuales: 100,
-      },
-      {
-        id: 2,
-        nombre: 'Plan Intermedio',
-        tipo: 'mensual',
-        precio: 999,
-        limite_usuarios: 20,
-        limite_reportes_mensuales: 500,
-      },
-      {
-        id: 3,
-        nombre: 'Plan Empresa',
-        tipo: 'anual',
-        precio: 9990,
-        limite_usuarios: 100,
-        limite_reportes_mensuales: 5000,
-      },
-    ]
   }
 
   const showPlanInfo = async () => {
@@ -416,6 +411,10 @@
     isPlanModalOpen.value = true
   }
 
+  /**
+   * Planes de pago: el backend crea el checkout de Mercado Pago (solo tarjeta de
+   * crédito o débito) y se redirige ahí. El plan gratis se activa directo.
+   */
   const selectPlan = async (plan: any) => {
     if (buyingPlanId.value !== null) return
     buyingPlanId.value = planKey(plan)
@@ -423,24 +422,21 @@
       const res = await client
         .post(
           plan.token ? '/licencias/comprar-mercadopago' : `/licencias/${plan.id}/comprar-mercadopago`,
-          {
-            licenciaToken: plan.token || undefined,
-            ciclo: plan.tipo || 'mensual',
-          }
+          plan.token ? { licenciaToken: plan.token } : undefined
         )
         .then(r => r.data)
-      const url = res?.init_point || res?.data?.init_point || res?.sandbox_init_point
+      const url = res?.init_point || res?.data?.init_point
       if (url) {
+        toast.info('Te llevamos a Mercado Pago para pagar con tarjeta de crédito o débito.')
         window.location.href = url
         return
       }
-      toast.info('Solicitud registrada. Contacta a soporte para activar tu nuevo plan.')
+      toast.success(res?.message || 'Plan actualizado')
       isPlanModalOpen.value = false
+      await authStore.fetchMe()
+      await loadCompany()
     } catch (e: any) {
-      toast.info(
-        e?.response?.data?.message ||
-          'Para activar este plan de forma inmediata, contacta a soporte comercial.'
-      )
+      toast.error(e?.response?.data?.message || 'No se pudo iniciar el pago. Intenta de nuevo.')
     } finally {
       buyingPlanId.value = null
     }
@@ -1118,14 +1114,17 @@
             <div>
               <h3 class="text-lg font-bold text-slate-800">Cambiar o Mejorar Plan</h3>
               <p class="text-xs text-slate-500 mt-0.5">
-                Selecciona el plan que mejor se adapte al tamaño de tu equipo
+                Los planes de pago se cobran en Mercado Pago con tarjeta de crédito o débito
               </p>
             </div>
             <button @click="isPlanModalOpen = false" class="text-slate-400 hover:text-slate-600">
               ✕
             </button>
           </div>
-          <div class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div v-if="plansError || availablePlans.length === 0" class="p-6 text-sm text-slate-600">
+            No se pudieron cargar los planes. Cierra esta ventana e inténtalo de nuevo.
+          </div>
+          <div v-else class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4">
             <div
               v-for="plan in availablePlans"
               :key="planKey(plan)"
@@ -1136,14 +1135,16 @@
                   {{ plan.nombre || `Plan ${plan.tipo || ''}` }}
                 </h4>
                 <p class="text-2xl font-extrabold text-blue-600 mt-2">
-                  ${{ Number(plan.precio || 0).toLocaleString('es-MX') }}
-                  <span class="text-xs font-normal text-slate-500">/{{ plan.tipo || 'mes' }}</span>
+                  <template v-if="esPlanGratis(plan)">Gratis</template>
+                  <template v-else>
+                    ${{ precioDePlan(plan).toLocaleString('es-MX') }}
+                    <span class="text-xs font-normal text-slate-500">/{{ periodoDePlan(plan) }}</span>
+                  </template>
                 </p>
                 <ul class="text-xs text-slate-600 mt-4 space-y-2 list-none p-0">
-                  <li>✓ Hasta {{ plan.limite_usuarios ?? plan.limiteUsuarios ?? 10 }} usuarios</li>
-                  <li v-if="plan.limite_reportes_mensuales">
-                    ✓ {{ plan.limite_reportes_mensuales }} reportes/mes
-                  </li>
+                  <li v-if="usuariosDePlan(plan)">✓ Hasta {{ usuariosDePlan(plan) }} usuarios</li>
+                  <li v-if="repartoDePlan(plan)">✓ {{ repartoDePlan(plan) }}</li>
+                  <li v-if="reportesDePlan(plan)">✓ {{ reportesDePlan(plan) }}</li>
                   <li>✓ Soporte y respaldos incluidos</li>
                 </ul>
               </div>
@@ -1152,8 +1153,34 @@
                 :disabled="buyingPlanId === planKey(plan)"
                 @click="selectPlan(plan)"
               >
-                {{ buyingPlanId === planKey(plan) ? 'Procesando...' : 'Elegir Plan' }}
+                {{
+                  buyingPlanId === planKey(plan)
+                    ? 'Procesando...'
+                    : esPlanGratis(plan)
+                      ? 'Cambiar a Gratis'
+                      : 'Pagar con tarjeta'
+                }}
               </button>
+            </div>
+
+            <!-- Más de 30 usuarios: plan a la medida con un asesor -->
+            <div
+              class="border border-dashed border-slate-300 rounded-xl p-4 flex flex-col justify-between"
+            >
+              <div>
+                <h4 class="font-bold text-slate-900 text-base">Enterprise</h4>
+                <p class="text-lg font-extrabold text-slate-700 mt-2">A la medida</p>
+                <ul class="text-xs text-slate-600 mt-4 space-y-2 list-none p-0">
+                  <li>✓ Más de 30 usuarios</li>
+                  <li>✓ Administradores y técnicos según tu operación</li>
+                </ul>
+              </div>
+              <a
+                class="btn-outline w-full mt-5 text-sm text-center"
+                href="mailto:contacto@corion.mx?subject=Plan%20Enterprise%20coreReports"
+              >
+                Consultar con un asesor
+              </a>
             </div>
           </div>
           <div class="px-6 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">

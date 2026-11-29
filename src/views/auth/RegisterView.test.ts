@@ -94,8 +94,6 @@ const llenarFormulario = async (wrapper: ReturnType<typeof mount>) => {
   await wrapper.find('input[placeholder^="MATERIALES"]').setValue('Materiales del Norte S.A.')
   await wrapper.find('input[type="email"]').setValue('ana@empresa.mx')
   await wrapper.find('input[autocomplete="new-password"]').setValue('secreto-123')
-  await wrapper.find('[data-test="payment-method"]').setValue('PUE')
-  await wrapper.find('[data-test="payment-form"]').setValue('03')
 }
 
 const payloadEnviado = () => postMock.mock.calls[0]![1] as Record<string, any>
@@ -135,13 +133,72 @@ describe('RegisterView', () => {
       companyName: 'Materiales del Norte S.A.',
       email: 'ana@empresa.mx',
       password: 'secreto-123',
-      paymentMethod: 'PUE',
-      paymentForm: '03',
       licenciaToken: 'tok-10m',
     })
+    // Ya no se piden método/forma de pago del SAT: el cobro es en Mercado Pago.
+    expect(payloadEnviado()).not.toHaveProperty('paymentMethod')
+    expect(payloadEnviado()).not.toHaveProperty('paymentForm')
     expect(payloadEnviado()).not.toHaveProperty('numeroEmpleado')
     expect(payloadEnviado()).not.toHaveProperty('invoiceRequired')
     expect(wrapper.text()).toContain('Tu mes gratis está activo')
+  })
+
+  it('con plan de pago redirige al checkout de Mercado Pago', async () => {
+    const ubicacion = { href: '' }
+    vi.stubGlobal('location', ubicacion)
+    postMock.mockResolvedValue({
+      data: {
+        requiere_pago: true,
+        token: 'sesion',
+        user: usuario,
+        licencia: planes[1],
+        pago: { init_point: 'https://mp.test/checkout', preference_id: 'pref-1' },
+      },
+    })
+    const wrapper = await montar()
+
+    await wrapper.find('[data-test="plan-select"]').setValue('tok-5m')
+    expect(wrapper.find('[data-test="pago-mp"]').text()).toContain('crédito o débito')
+    expect(wrapper.find('button[type="submit"]').text()).toBe('Crear cuenta y pagar')
+
+    await llenarFormulario(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(ubicacion.href).toBe('https://mp.test/checkout')
+    expect(sessionStorage.getItem('token')).toBe('sesion')
+    vi.unstubAllGlobals()
+  })
+
+  it('redirige al pago aunque la cuenta deba verificar su correo', async () => {
+    const ubicacion = { href: '' }
+    vi.stubGlobal('location', ubicacion)
+    postMock.mockResolvedValue({
+      data: {
+        requiere_pago: true,
+        requiere_verificacion: true,
+        user: usuario,
+        licencia: planes[1],
+        pago: { init_point: 'https://mp.test/verificar', preference_id: 'pref-2' },
+      },
+    })
+    const wrapper = await montar()
+
+    await wrapper.find('[data-test="plan-select"]').setValue('tok-5m')
+    await llenarFormulario(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(ubicacion.href).toBe('https://mp.test/verificar')
+    expect(push).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('con plan gratis no muestra el aviso de pago', async () => {
+    const wrapper = await montar()
+
+    expect(wrapper.find('[data-test="pago-mp"]').exists()).toBe(false)
+    expect(wrapper.find('button[type="submit"]').text()).toBe('Crear cuenta')
   })
 
   it('usa el catálogo de respaldo si la API de planes falla', async () => {

@@ -92,7 +92,6 @@
       rawReportes.slice().reverse().find((r: any) => String(r.estatus || '').toLowerCase() === 'finalizado') ||
       rawReportes[rawReportes.length - 1] ||
       null
-    const hasFinalizadoReport = Boolean(finalReport && String(finalReport.estatus || '').toLowerCase() === 'finalizado')
     ticket.value = {
       id: raw.id,
       folio: raw.folio,

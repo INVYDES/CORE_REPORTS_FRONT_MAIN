@@ -196,7 +196,7 @@ export default {
       perYear: 'MXN per year',
       vat: 'VAT included',
       freePrice: 'Free',
-      freePeriod: 'No expiration date',
+      freePeriod: 'Free for life',
       paidTrial: 'Includes 1 month free',
       customPrice: 'Custom',
       customPeriod: 'More than 30 users',
@@ -216,7 +216,7 @@ export default {
       plans: {
         free: {
           name: 'Free',
-          description: 'Get to know the platform with no commitment.',
+          description: 'Free for life, to start operating.',
           users: '2 users · 1 admin + 1 technician',
         },
         plan5: {
@@ -236,8 +236,8 @@ export default {
         },
         enterprise: {
           name: 'Enterprise',
-          description: 'For operations with more than 30 users.',
-          users: 'More than 30 users · custom setup',
+          description: 'More than 30 users. Talk to an advisor.',
+          users: 'More than 30 users · talk to an advisor',
         },
       },
     },

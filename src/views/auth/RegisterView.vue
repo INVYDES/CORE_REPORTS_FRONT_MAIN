@@ -66,11 +66,12 @@
       codigo: 'trial',
       tipo: 'trial',
       max_usuarios: 2,
+      max_admins: 1,
       max_reportes_mensuales: 999999,
       precio: 0,
       precio_anual: null,
       dias_prueba: 0,
-      descripcion: 'Plan gratuito para 2 usuarios, sin fecha de expiración',
+      descripcion: 'Sin costo de por vida · 2 usuarios (1 admin + 1 técnico)',
     },
     {
       id: 2,
@@ -82,7 +83,8 @@
       precio: 399,
       precio_anual: null,
       dias_prueba: 30,
-      descripcion: '5 usuarios · $399 MXN al mes · incluye 1 mes gratis',
+      max_admins: 1,
+      descripcion: 'Hasta 5 usuarios (1 admin + 4 técnicos) · $399 MXN al mes · incluye 1 mes gratis',
     },
     {
       id: 3,
@@ -94,7 +96,8 @@
       precio: 399,
       precio_anual: 3990,
       dias_prueba: 30,
-      descripcion: '5 usuarios · $3,990 MXN al año · incluye 1 mes gratis',
+      max_admins: 1,
+      descripcion: 'Hasta 5 usuarios (1 admin + 4 técnicos) · $3,990 MXN al año · incluye 1 mes gratis',
     },
     {
       id: 4,
@@ -106,7 +109,8 @@
       precio: 699,
       precio_anual: null,
       dias_prueba: 30,
-      descripcion: '10 usuarios · $699 MXN al mes · incluye 1 mes gratis',
+      max_admins: 2,
+      descripcion: 'Hasta 10 usuarios (2 admins + 8 técnicos) · $699 MXN al mes · incluye 1 mes gratis',
     },
     {
       id: 5,
@@ -118,7 +122,8 @@
       precio: 699,
       precio_anual: 6990,
       dias_prueba: 30,
-      descripcion: '10 usuarios · $6,990 MXN al año · incluye 1 mes gratis',
+      max_admins: 2,
+      descripcion: 'Hasta 10 usuarios (2 admins + 8 técnicos) · $6,990 MXN al año · incluye 1 mes gratis',
     },
     {
       id: 6,
@@ -130,7 +135,8 @@
       precio: 1999,
       precio_anual: null,
       dias_prueba: 30,
-      descripcion: '30 usuarios · $1,999 MXN al mes · incluye 1 mes gratis',
+      max_admins: 5,
+      descripcion: 'Hasta 30 usuarios (5 admins + 25 técnicos) · $1,999 MXN al mes · incluye 1 mes gratis',
     },
     {
       id: 7,
@@ -142,7 +148,8 @@
       precio: 1999,
       precio_anual: 19990,
       dias_prueba: 30,
-      descripcion: '30 usuarios · $19,990 MXN al año · incluye 1 mes gratis',
+      max_admins: 5,
+      descripcion: 'Hasta 30 usuarios (5 admins + 25 técnicos) · $19,990 MXN al año · incluye 1 mes gratis',
     },
   ]
 
@@ -163,8 +170,6 @@
     state: '',
     municipality: '',
     phone: '',
-    paymentMethod: '',
-    paymentForm: '',
   })
 
   const licencias = ref<any[]>([])
@@ -272,12 +277,23 @@
         city: formData.city,
         state: formData.state,
         municipality: formData.municipality,
-        paymentMethod: formData.paymentMethod,
-        paymentForm: formData.paymentForm,
         // Token opaco del plan: lo emite el backend y tiene vigencia corta.
         licenciaToken: selectedPlan.value?.token || undefined,
         licenciaId: selectedPlan.value?.id ?? undefined,
       })
+
+      // Plan de pago: el backend ya creó el checkout de Mercado Pago (tarjeta de
+      // crédito o débito). Se redirige al cobro; si la cuenta debe verificar su
+      // correo, el aviso de verificación ya se envió y se atiende después del pago.
+      const urlPago = data.pago?.init_point
+      if (data.requiere_pago && urlPago) {
+        if (data.token && data.user) {
+          useAuthStore().applySession(data.user, data.token)
+        }
+        toast.success('Cuenta creada. Te llevamos a Mercado Pago para completar el pago.')
+        window.location.href = urlPago
+        return
+      }
 
       if (data.requiere_verificacion) {
         toast.info('Cuenta creada. Verifica tu correo para activar el acceso.')
@@ -521,7 +537,7 @@
 
           <!-- SECCIÓN 4 - DATOS DE PAGO -->
           <div class="form-section">
-            <h3><span class="step-num">4</span> Datos de pago</h3>
+            <h3><span class="step-num">4</span> Plan y pago</h3>
 
             <!-- Tipo de licencia (Plan)-->
             <div class="form-group">
@@ -542,41 +558,29 @@
               <p class="plan-hint">
                 {{
                   selectedPlan
-                    ? `${selectedPlan.descripcion} · ${selectedPlan.max_usuarios} usuarios`
+                    ? selectedPlan.descripcion
                     : 'El plan Gratis no tiene fecha de expiración.'
                 }}
               </p>
               <p class="plan-hint">
-                El plan Gratis no expira. Todos los planes de pago incluyen 1 mes gratis; si pagas
-                ahora, tu periodo de pago comienza al terminar ese mes.
+                El plan Gratis no tiene costo de por vida. Todos los planes de pago incluyen 1 mes
+                gratis; si pagas ahora, tu periodo de pago comienza al terminar ese mes. ¿Más de 30
+                usuarios? Plan Enterprise:
+                <a href="mailto:contacto@corion.mx?subject=Plan%20Enterprise%20coreReports"
+                  >consulta con un asesor</a
+                >.
               </p>
             </div>
 
-            <!-- 2 input fields in a single row-->
-            <div class="row">
-              <!-- Método de pago preferido-->
-              <div class="form-group half">
-                <label>Método de Pago Preferido *</label>
-                <select v-model="formData.paymentMethod" data-test="payment-method" required>
-                  <option value="" disabled>Seleccione...</option>
-                  <option value="PUE">PUE - Pago en una sola exhibición</option>
-                  <option value="PPD">PPD - Pago en parcialidades</option>
-                </select>
-              </div>
-
-              <!-- Forma de pago-->
-              <div class="form-group half">
-                <label>Forma de Pago *</label>
-                <select v-model="formData.paymentForm" data-test="payment-form" required>
-                  <option value="" disabled>Seleccione...</option>
-                  <option value="01">01 - Efectivo</option>
-                  <option value="03">03 - Transferencia</option>
-                  <option value="04">04 - Tarjeta de crédito</option>
-                  <option value="99">99 - Por definir</option>
-                </select>
-              </div>
+            <!-- Cobro: los planes de pago se pagan en Mercado Pago con tarjeta -->
+            <div v-if="selectedPlan && !esPlanGratuito(selectedPlan)" class="pago-mp" data-test="pago-mp">
+              <strong>Pago con tarjeta de crédito o débito</strong>
+              <span>
+                Al crear tu cuenta te llevaremos a Mercado Pago para pagar
+                {{ precioPlan(selectedPlan) }}. Puedes usar una tarjeta guardada en tu cuenta de
+                Mercado Pago o capturar una nueva.
+              </span>
             </div>
-
           </div>
 
           <!-- SECCIÓN 5 - MES GRATIS DEL PLAN ELEGIDO -->
@@ -628,7 +632,13 @@
           <!-- SECCIÓN 5 - BOTÓN "ENVIAR"-->
           <div v-if="!showPago" class="form-actions">
             <button type="submit" :disabled="isLoading || loadingPlans" class="btn-primary">
-              {{ isLoading ? 'Registrando...' : 'Crear cuenta' }}
+              {{
+                isLoading
+                  ? 'Registrando...'
+                  : selectedPlan && !esPlanGratuito(selectedPlan)
+                    ? 'Crear cuenta y pagar'
+                    : 'Crear cuenta'
+              }}
             </button>
             <p class="login-link">
               ¿Ya tiene una cuenta?
@@ -782,6 +792,25 @@
     color: #64748b;
     font-size: 0.78rem;
     line-height: 1.4;
+  }
+
+  .pago-mp {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid #bae6fd;
+    border-left: 4px solid #009ee3;
+    border-radius: 8px;
+    background: #f0f9ff;
+    color: #0c4a6e;
+    font-size: 0.85rem;
+    line-height: 1.45;
+
+    strong {
+      font-size: 0.9rem;
+    }
   }
 
   // Mostrar/ocultar contraseña

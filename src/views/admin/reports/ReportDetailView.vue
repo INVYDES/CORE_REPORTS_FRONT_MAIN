@@ -207,7 +207,7 @@
         if (Array.isArray(list)) users.value = list
       }
       if (resAreas.status === 'fulfilled') {
-        const list = resAreas.value.data?.data || resAreas.value.data || []
+        const list = resAreas.value.data
         if (Array.isArray(list)) areas.value = list
       }
       if (resRep.status === 'fulfilled') {
@@ -641,10 +641,6 @@
     }
   }
 
-  const openSurvey = () => {
-    if (!report.value) return
-    router.push({ name: 'report-survey', params: { id: report.value.idReporte } })
-  }
 
 
   const previewUrl = ref<string | null>(null)

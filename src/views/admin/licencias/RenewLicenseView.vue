@@ -144,8 +144,8 @@
     </section>
 
     <p class="note">
-      El cobro se realiza con Mercado Pago. Al aprobarse el pago, tu licencia se activa
-      automáticamente y recibirás la confirmación al volver a CsRecords.
+      El cobro se realiza en Mercado Pago con tarjeta de crédito o débito (guardada en tu cuenta
+      de Mercado Pago o una nueva). Al aprobarse el pago, tu licencia se activa automáticamente.
     </p>
   </div>
 </template>

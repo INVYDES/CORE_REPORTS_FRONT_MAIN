@@ -196,7 +196,7 @@ export default {
       perYear: 'MXN al año',
       vat: 'IVA incluido',
       freePrice: 'Gratis',
-      freePeriod: 'Sin fecha de expiración',
+      freePeriod: 'Sin costo de por vida',
       paidTrial: 'Incluye 1 mes gratis',
       customPrice: 'A la medida',
       customPeriod: 'Más de 30 usuarios',
@@ -216,7 +216,7 @@ export default {
       plans: {
         free: {
           name: 'Gratis',
-          description: 'Para conocer la plataforma sin compromiso.',
+          description: 'Sin costo de por vida, para empezar a operar.',
           users: '2 usuarios · 1 admin + 1 técnico',
         },
         plan5: {
@@ -236,8 +236,8 @@ export default {
         },
         enterprise: {
           name: 'Enterprise',
-          description: 'Para operaciones que superan los 30 usuarios.',
-          users: 'Más de 30 usuarios · esquema a la medida',
+          description: 'Más de 30 usuarios. Consulta con un asesor.',
+          users: 'Más de 30 usuarios · consultar con un asesor',
         },
       },
     },

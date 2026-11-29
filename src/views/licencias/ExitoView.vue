@@ -12,6 +12,12 @@
   const auth = useAuthStore()
   const toast = useToast()
   const estado = ref<Estado>('verificando')
+  // Sin sesión (p. ej. pagó al registrarse y aún debe verificar su correo) no se
+  // puede consultar el pago en la API: se usa el estatus que Mercado Pago pone en
+  // la URL de regreso y la licencia la activa el webhook.
+  const sinSesion = ref(false)
+
+  const primerValor = (v: unknown) => String(Array.isArray(v) ? v[0] : v || '').trim()
 
   const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -21,6 +27,18 @@
 
     if (!paymentId) {
       estado.value = 'pendiente'
+      return
+    }
+
+    if (!auth.isAuthenticated) {
+      sinSesion.value = true
+      const status = primerValor(route.query.collection_status || route.query.status)
+      estado.value =
+        status === 'approved'
+          ? 'aprobado'
+          : ['rejected', 'cancelled', 'null'].includes(status)
+            ? 'error'
+            : 'pendiente'
       return
     }
 
@@ -56,6 +74,7 @@
   onMounted(verificar)
 
   const irAlPanel = () => router.push({ name: 'dashboard' })
+  const irALogin = () => router.push({ name: 'login' })
   const irARenovar = () => router.push({ name: 'licencia' })
 </script>
 
@@ -74,6 +93,10 @@
     <p v-if="estado === 'verificando'">
       Estamos consultando Mercado Pago. Esto puede tardar unos segundos.
     </p>
+    <p v-else-if="estado === 'aprobado' && sinSesion">
+      Recibimos tu pago y tu plan se activará en unos momentos. Inicia sesión para continuar (si
+      te enviamos un correo de verificación, confírmalo primero).
+    </p>
     <p v-else-if="estado === 'aprobado'">
       Tu licencia ha sido activada. Ya puedes usar todas las funciones de CsRecords.
     </p>
@@ -85,7 +108,10 @@
     </p>
 
     <div class="actions">
-      <button v-if="estado === 'aprobado'" class="btn-primary" @click="irAlPanel">
+      <button v-if="sinSesion && estado !== 'verificando'" class="btn-primary" @click="irALogin">
+        Iniciar sesión
+      </button>
+      <button v-else-if="estado === 'aprobado'" class="btn-primary" @click="irAlPanel">
         Ir al dashboard
       </button>
       <button v-else-if="estado !== 'verificando'" class="btn-secondary" @click="irARenovar">
