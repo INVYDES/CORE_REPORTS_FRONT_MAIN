@@ -10,7 +10,7 @@ import { onBeforeUnmount, watchEffect } from 'vue'
 
 export const SITE_URL = 'https://creports.corion.mx'
 export const SITE_NAME = 'coreReports'
-const DEFAULT_IMAGE = `${SITE_URL}/logo_empresa.png`
+const DEFAULT_IMAGE = `${SITE_URL}/logo_creport.png`
 
 export interface SeoOptions {
   /** Título completo de la página (se muestra tal cual). */

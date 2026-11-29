@@ -90,7 +90,7 @@
         '@type': 'Organization',
         name: 'coreReports',
         url: SITE_URL,
-        logo: `${SITE_URL}/logo_empresa.png`,
+        logo: `${SITE_URL}/logo_creport.png`,
         email: 'contacto@corion.mx',
       },
       {
