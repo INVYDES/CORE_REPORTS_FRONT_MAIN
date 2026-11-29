@@ -8,6 +8,9 @@
   import { AlertTriangle, CheckCircle2, ShieldCheck } from 'lucide-vue-next'
   import PricingPlans from '../../../components/shared/PricingPlans.vue'
   import SelectorPasarela from '../../../components/shared/SelectorPasarela.vue'
+  import CheckoutBricksModal, {
+    type BricksPlanSelection,
+  } from '../../../components/licencias/CheckoutBricksModal.vue'
   import { usePasarelas } from '../../../composables/usePasarelas'
   import type { CicloPago, PlanCatalogo } from '../../../config/planes'
 
@@ -20,6 +23,13 @@
   const licencias = ref<any[]>([])
   const loading = ref(true)
   const comprando = ref<string | null>(null)
+
+  // Bandera de coexistencia: si Checkout Bricks está ON en /configuraciones (.env USE_CHECKOUT_BRICKS),
+  // el pago ocurre dentro del modal sin salir de cReport; si está OFF, usa Checkout Pro actual.
+  const bricksDisponible = ref(false)
+  const bricksModalOpen = ref(false)
+  const bricksSelection = ref<BricksPlanSelection | null>(null)
+  const ultimoPayloadPlan = ref<{ plan: PlanCatalogo; ciclo: CicloPago } | null>(null)
 
   const dependencia = computed(() => currentUser.value?.dependencia || null)
   const planActual = computed(() => {
@@ -39,12 +49,47 @@
   const loadPlanes = async () => {
     loading.value = true
     try {
-      const { data } = await client.get('/licencias/disponibles')
-      licencias.value = data.data || []
-    } catch {
-      toast.error('No se pudieron cargar los planes')
+      const [planesRes, bricksRes] = await Promise.allSettled([
+        client.get('/licencias/disponibles'),
+        client.get('/pagos/bricks/config'),
+      ])
+      if (planesRes.status === 'fulfilled') {
+        licencias.value = planesRes.value.data.data || []
+      } else {
+        toast.error('No se pudieron cargar los planes')
+      }
+      if (bricksRes.status === 'fulfilled') {
+        bricksDisponible.value = Boolean(bricksRes.value.data?.data?.bricks_disponible)
+      }
     } finally {
       loading.value = false
+    }
+  }
+
+  const ejecutarCheckoutPro = async (plan: PlanCatalogo, licencia: any) => {
+    comprando.value = plan.codigo
+    try {
+      // Preferir el token opaco del plan; el endpoint por id queda como respaldo.
+      const { data } = licencia.token
+        ? await client.post('/licencias/comprar-mercadopago', {
+            licenciaToken: licencia.token,
+            pasarela: pasarela.value || undefined,
+          })
+        : await client.post(`/licencias/${licencia.id}/comprar-mercadopago`, {
+            pasarela: pasarela.value || undefined,
+          })
+      if (data.init_point) {
+        window.location.href = data.init_point
+        return
+      }
+
+      toast.success('Licencia activada correctamente')
+      await auth.fetchMe()
+      router.push({ name: isLicenciaVencida.value ? 'licencia' : 'dashboard' })
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'No se pudo iniciar el pago')
+    } finally {
+      comprando.value = null
     }
   }
 
@@ -71,29 +116,40 @@
       return
     }
 
-    comprando.value = plan.codigo
-    try {
-      // Preferir el token opaco del plan; el endpoint por id queda como respaldo.
-      const { data } = licencia.token
-        ? await client.post('/licencias/comprar-mercadopago', {
-            licenciaToken: licencia.token,
-            pasarela: pasarela.value || undefined,
-          })
-        : await client.post(`/licencias/${licencia.id}/comprar-mercadopago`, {
-            pasarela: pasarela.value || undefined,
-          })
-      if (data.init_point) {
-        window.location.href = data.init_point
-        return
+    // Plan de pago + Checkout Bricks activo: abrir modal embebido sin salir de cReport.
+    if (!plan.gratuito && bricksDisponible.value) {
+      ultimoPayloadPlan.value = payload
+      bricksSelection.value = {
+        planId: Number(licencia.id),
+        licenciaToken: licencia.token || undefined,
+        nombre: licencia.nombre || plan.codigo,
+        periodo: ciclo === 'anual' ? 'anual' : 'mensual',
+        dependenciaId: Number(dependencia.value?.id || (currentUser.value as any)?.dependencia_id || 0),
+        montoVisual:
+          ciclo === 'anual' && licencia.precio_anual
+            ? Number(licencia.precio_anual)
+            : Number(licencia.precio || 0),
       }
+      bricksModalOpen.value = true
+      return
+    }
 
-      toast.success('Licencia activada correctamente')
-      await auth.fetchMe()
-      router.push({ name: isLicenciaVencida.value ? 'licencia' : 'dashboard' })
-    } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'No se pudo iniciar el pago')
-    } finally {
-      comprando.value = null
+    await ejecutarCheckoutPro(plan, licencia)
+  }
+
+  const onBricksApproved = async () => {
+    toast.success('¡Pago aprobado! Tu licencia está activa.')
+    await auth.fetchMe()
+  }
+
+  const onBricksFallbackCheckoutPro = async () => {
+    const payload = ultimoPayloadPlan.value
+    if (!payload) return
+    const { plan, ciclo } = payload
+    const codigo = ciclo === 'anual' ? plan.codigoLicenciaAnual : plan.codigoLicenciaMensual
+    const licencia = codigo ? licenciasPorCodigo.value.get(codigo) : null
+    if (licencia) {
+      await ejecutarCheckoutPro(plan, licencia)
     }
   }
 
@@ -135,7 +191,7 @@
     <template v-if="isAdmin">
       <h2 class="section-title">Renueva o cambia de plan</h2>
 
-      <div class="selector-wrap">
+      <div v-if="!bricksDisponible" class="selector-wrap">
         <SelectorPasarela v-model="pasarela" :pasarelas="pasarelas" />
       </div>
 
@@ -154,9 +210,23 @@
     </section>
 
     <p class="note">
-      El cobro se realiza en Mercado Pago con tarjeta de crédito o débito (guardada en tu cuenta
-      de Mercado Pago o una nueva). Al aprobarse el pago, tu licencia se activa automáticamente.
+      <template v-if="bricksDisponible">
+        Paga directamente dentro de cReport con tarjeta de crédito/débito, efectivo (OXXO) o tu
+        cuenta de Mercado Pago. Tu licencia se activa automáticamente al acreditarse el pago.
+      </template>
+      <template v-else>
+        El cobro se realiza en Mercado Pago con tarjeta de crédito o débito (guardada en tu cuenta
+        de Mercado Pago o una nueva). Al aprobarse el pago, tu licencia se activa automáticamente.
+      </template>
     </p>
+
+    <CheckoutBricksModal
+      :open="bricksModalOpen"
+      :selection="bricksSelection"
+      @close="bricksModalOpen = false"
+      @approved="onBricksApproved"
+      @fallback-checkout-pro="onBricksFallbackCheckoutPro"
+    />
   </div>
 </template>
 

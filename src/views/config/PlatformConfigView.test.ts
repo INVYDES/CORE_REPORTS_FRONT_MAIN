@@ -40,6 +40,7 @@ import { clearConfigToken } from '../../api/configPanelClient'
 const sampleConfig = {
   pagos: {
     mercadopago_activo: false,
+    use_checkout_bricks: false,
     mercadopago_modo: 'produccion' as const,
     mercadopago_public_key: '',
     has_access_token: false,

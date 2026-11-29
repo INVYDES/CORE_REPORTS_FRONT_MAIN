@@ -68,6 +68,7 @@
   // Formulario Pagos (Mercado Pago)
   const pagosForm = ref({
     mercadopago_activo: false,
+    use_checkout_bricks: false,
     mercadopago_modo: 'produccion' as 'produccion' | 'sandbox',
     mercadopago_public_key: '',
     mercadopago_access_token: '',
@@ -169,6 +170,7 @@
     configMeta.value = data
     pagosForm.value = {
       mercadopago_activo: Boolean(data.pagos.mercadopago_activo),
+      use_checkout_bricks: Boolean(data.pagos.use_checkout_bricks),
       mercadopago_modo: data.pagos.mercadopago_modo === 'sandbox' ? 'sandbox' : 'produccion',
       mercadopago_public_key: data.pagos.mercadopago_public_key || '',
       mercadopago_access_token: '',
@@ -344,6 +346,7 @@
     try {
       const res = await configPanelApi.guardarPagos({
         mercadopago_activo: pagosForm.value.mercadopago_activo,
+        use_checkout_bricks: pagosForm.value.use_checkout_bricks,
         mercadopago_modo: pagosForm.value.mercadopago_modo,
         mercadopago_public_key: pagosForm.value.mercadopago_public_key.trim(),
         mercadopago_access_token: pagosForm.value.mercadopago_access_token.trim() || undefined,
@@ -784,6 +787,39 @@
               </small>
             </div>
           </label>
+
+          <div class="bricks-toggle-card" :class="{ active: pagosForm.use_checkout_bricks }">
+            <div class="bricks-toggle-info">
+              <div class="bricks-toggle-title">
+                <strong>Motor de cobro: API Checkout Bricks vs API actual (Checkout Pro)</strong>
+                <span
+                  class="badge"
+                  :class="pagosForm.use_checkout_bricks ? 'badge-green' : 'badge-blue'"
+                >
+                  {{
+                    pagosForm.use_checkout_bricks
+                      ? 'ON · API Checkout Bricks (embebido)'
+                      : 'OFF · API actual (Checkout Pro)'
+                  }}
+                </span>
+              </div>
+              <small>
+                <strong>ON (Checkout Bricks):</strong> el cliente paga con tarjeta, efectivo (OXXO)
+                o cuenta Mercado Pago sin salir de cReport (Payment Brick + Status Screen Brick).
+                <strong>OFF (API actual):</strong> mantiene el flujo clásico de Checkout Pro por
+                redirección como respaldo. Requiere Public Key configurada cuando está en ON.
+              </small>
+            </div>
+            <label class="pill-switch" :aria-label="'Activar API Checkout Bricks'">
+              <input
+                id="mp-use-bricks"
+                v-model="pagosForm.use_checkout_bricks"
+                type="checkbox"
+              />
+              <span class="pill-slider"></span>
+              <span class="pill-state">{{ pagosForm.use_checkout_bricks ? 'ON' : 'OFF' }}</span>
+            </label>
+          </div>
 
           <div class="grid-2">
             <div class="field">
@@ -1572,6 +1608,103 @@
     color: #64748b;
     font-size: 0.78rem;
     margin-top: 0.15rem;
+  }
+
+  .bricks-toggle-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 1.1rem;
+    border-radius: 12px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    transition: all 0.2s;
+    flex-wrap: wrap;
+  }
+
+  .bricks-toggle-card.active {
+    border-color: #86efac;
+    background: #f0fdf4;
+  }
+
+  .bricks-toggle-info {
+    flex: 1;
+    min-width: 250px;
+  }
+
+  .bricks-toggle-title {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.25rem;
+  }
+
+  .bricks-toggle-title strong {
+    font-size: 0.92rem;
+    color: #0f172a;
+  }
+
+  .bricks-toggle-info small {
+    display: block;
+    color: #475569;
+    font-size: 0.79rem;
+    line-height: 1.45;
+  }
+
+  .pill-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+  }
+
+  .pill-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .pill-slider {
+    position: relative;
+    width: 48px;
+    height: 26px;
+    border-radius: 999px;
+    background: #94a3b8;
+    transition: background 0.2s;
+  }
+
+  .pill-slider::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 4px rgba(15, 23, 42, 0.2);
+    transition: transform 0.2s;
+  }
+
+  .pill-switch input:checked + .pill-slider {
+    background: #16a34a;
+  }
+
+  .pill-switch input:checked + .pill-slider::after {
+    transform: translateX(22px);
+  }
+
+  .pill-state {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    color: #334155;
+    min-width: 28px;
   }
 
   .presets-bar {

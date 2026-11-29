@@ -59,6 +59,7 @@ export interface ConfigPanelUsuario {
 
 export interface PagosConfigData {
   mercadopago_activo: boolean
+  use_checkout_bricks: boolean
   mercadopago_modo: 'produccion' | 'sandbox'
   mercadopago_public_key: string
   has_access_token: boolean
@@ -161,6 +162,7 @@ export const configPanelApi = {
 
   guardarPagos: (payload: {
     mercadopago_activo: boolean
+    use_checkout_bricks: boolean
     mercadopago_modo: 'produccion' | 'sandbox'
     mercadopago_public_key: string
     mercadopago_access_token?: string
