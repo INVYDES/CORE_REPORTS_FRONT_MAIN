@@ -135,7 +135,7 @@
       const dep =
         (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
       technicians.value = (Array.isArray(list) ? list : [])
-        .filter((u: any) => u.rol === 3 && (dep === undefined || u.dependencia_id === dep))
+        .filter((u: any) => (u.rol === 3 || u.rol === 5) && (dep === undefined || u.dependencia_id === dep))
         .map((u: any) => ({ id: u.id, nombre: u.nombre, apellidos: u.apellidos }))
     } catch {}
     try {
@@ -246,7 +246,7 @@
   })
 
   const goToCreateReport = () => {
-    if (!service.value || isServiceFinalized.value || currentUser.value?.rol !== 3) return
+    if (!service.value || isServiceFinalized.value || (currentUser.value?.rol !== 3 && currentUser.value?.rol !== 5)) return
     router.push({
       name: 'reports-new',
       query: {

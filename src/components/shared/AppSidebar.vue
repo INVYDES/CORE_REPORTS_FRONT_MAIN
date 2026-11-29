@@ -29,6 +29,7 @@
     2: 'Coordinador (Admin)',
     3: 'Técnico',
     4: 'Super Admin',
+    5: 'Auxiliar (Ayudante)',
   }
   const rolClassMap: Record<number, string> = {
     0: 'role-cliente',
@@ -36,6 +37,7 @@
     2: 'role-admin-com',
     3: 'role-tecnico',
     4: 'role-superadmin',
+    5: 'role-tecnico',
   }
   const roleLabel = computed(() => rolLabels[currentUser.value?.rol ?? -1] || 'Sin rol')
   const roleClass = computed(() => rolClassMap[currentUser.value?.rol ?? -1] || '')
@@ -81,41 +83,41 @@
         label: 'Vista general',
         path: 'dashboard',
         icon: LayoutDashboard,
-        roles: [1, 2, 3], // Coordinador (Admin) y Técnico
+        roles: [1, 2, 3, 5], // Coordinador (Admin), Técnico y Auxiliar
       },
 
       {
         label: 'Historial',
         path: 'history',
         icon: CalendarDays,
-        roles: [1, 2, 3], // Coordinador (Admin) y Técnico
+        roles: [1, 2, 3, 5], // Coordinador (Admin), Técnico y Auxiliar
       },
 
       {
         label: 'Reportes',
         path: 'reports', // We will update this when you split the views!
         icon: FileText,
-        roles: [1, 2, 3],
+        roles: [1, 2, 3, 5],
       },
       {
         label: 'Nuevo Reporte',
-        path: 'reports-new', // Solo técnicos pueden generar reportes
+        path: 'reports-new', // Solo técnicos y auxiliares pueden generar reportes
         icon: FilePlus2,
-        roles: [3],
+        roles: [3, 5],
       },
 
       {
         label: 'Tickets',
         path: 'tickets',
         icon: Ticket,
-        roles: [1, 2, 3],
+        roles: [1, 2, 3, 5],
       },
 
       {
         label: 'Nuevo Ticket',
         path: 'create-ticket',
         icon: TicketPlus,
-        roles: [0, 1, 2, 3],
+        roles: [0, 1, 2, 3, 5],
         target: '_blank',
       },
 
@@ -123,7 +125,7 @@
         label: 'Servicios Programados',
         path: 'schedule-list',
         icon: CalendarClock,
-        roles: [1, 2, 3],
+        roles: [1, 2, 3, 5],
       },
 
       {
@@ -140,7 +142,7 @@
         roles: [1, 2], // Both Admins
       },
       {
-        label: 'Gestión de Subdependencias/Áreas',
+        label: 'Gestión de Categorías y Áreas',
         path: 'subareas-manager',
         icon: Network,
         roles: [1, 2], // Both Admins

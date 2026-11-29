@@ -81,6 +81,7 @@
     if (currentUser.value?.rol === 0) return 'Cliente'
     else if (currentUser.value?.rol === 1 || currentUser.value?.rol === 2) return 'Coordinador (Admin)'
     else if (currentUser.value?.rol === 3) return 'Técnico'
+    else if (currentUser.value?.rol === 5) return 'Auxiliar (Ayudante)'
     else if (currentUser.value?.rol === 4) return 'Super Admin'
     else return 'Desconocido'
   })

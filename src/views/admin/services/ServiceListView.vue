@@ -116,7 +116,7 @@
         return false
       }
 
-      if (currentUser.value?.rol === 3) {
+      if (currentUser.value?.rol === 3 || currentUser.value?.rol === 5) {
         const uid = (currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario
         if (Number((service as any).usuarioAsignadoId) !== Number(uid)) {
           return false

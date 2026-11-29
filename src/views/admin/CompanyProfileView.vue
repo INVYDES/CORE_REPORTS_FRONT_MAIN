@@ -67,6 +67,9 @@
       fechaExpiracionLicencia: fmtDate(raw.fechaExpiracionLicencia ?? raw.fecha_expiracion),
       limiteUsuarios: limite,
       nivelUsuarios: tierLabel(limite, rawTipo),
+      categoriasServicio: Array.isArray(raw.categoriasServicio ?? raw.categorias_servicio)
+        ? (raw.categoriasServicio ?? raw.categorias_servicio).filter((c: unknown) => typeof c === 'string')
+        : [],
       logo: raw.logo || '',
       slug: raw.slug || (raw.nombre ? raw.nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : ''),
     }
@@ -198,6 +201,7 @@
       idDependencia: u.dependencia_id,
       numeroEmpleado: u.numero_empleado || `${depId}${String(u.id).padStart(3, '0')}`,
       rol: Number(u.rol),
+      categoriaEspecialidad: u.categoria_especialidad || u.categoriaEspecialidad || '',
       nombre: u.nombre || '',
       apellidos: u.apellidos || '',
       correo: u.email || '',
@@ -264,8 +268,9 @@
       case 1:
       case 2:
         return 'Coordinador (Admin)'
+      case 5:
+        return 'Auxiliar (Ayudante)'
       case 3:
-        return 'Técnico'
       default:
         return 'Técnico'
     }
@@ -304,7 +309,23 @@
     correo: '',
     numeroEmpleado: '',
     rol: 3,
+    categoriaEspecialidad: '',
     password: '',
+  })
+
+  const isOperativeFormRole = computed(
+    () => Number(userForm.value.rol) === 3 || Number(userForm.value.rol) === 5
+  )
+
+  const companyCategoriesForUserModal = computed(() => {
+    const base: string[] = Array.isArray(company.value?.categoriasServicio)
+      ? [...company.value.categoriasServicio]
+      : []
+    const actual = (userForm.value.categoriaEspecialidad || '').trim()
+    if (actual && !base.includes(actual)) {
+      base.unshift(actual)
+    }
+    return base
   })
 
   // Verificación de 2 pasos para transferir el rol de Coordinador (Admin)
@@ -353,6 +374,7 @@
       correo: '',
       numeroEmpleado: getNextUserCode(),
       rol: 3,
+      categoriaEspecialidad: '',
       password: '',
     }
     editingOriginalRol.value = 3
@@ -362,7 +384,8 @@
   }
 
   const openModalForEdit = (user: any) => {
-    const normalizedRol = user.rol === 1 || user.rol === 2 ? 1 : 3
+    const rawRol = Number(user.rol)
+    const normalizedRol = rawRol === 1 || rawRol === 2 ? 1 : rawRol === 5 ? 5 : 3
     userForm.value = {
       idUsuario: user.idUsuario,
       nombre: user.nombre,
@@ -370,6 +393,7 @@
       correo: user.correo,
       numeroEmpleado: user.numeroEmpleado,
       rol: normalizedRol,
+      categoriaEspecialidad: user.categoriaEspecialidad || '',
       password: '', // Don't populate password
     }
     editingOriginalRol.value = normalizedRol
@@ -402,12 +426,17 @@
     const nuevaPassword = (userForm.value.password || '').trim()
     let respData: any = null
 
+    const categoriaPayload = isOperativeFormRole.value
+      ? (userForm.value.categoriaEspecialidad || '').trim() || null
+      : null
+
     if (isEditing.value) {
       const payload: Record<string, any> = {
         nombre: userForm.value.nombre,
         apellidos: userForm.value.apellidos,
         email: userForm.value.correo,
         rol: userForm.value.rol,
+        categoria_especialidad: categoriaPayload,
       }
       if (nuevaPassword) {
         payload.password = nuevaPassword
@@ -425,6 +454,7 @@
         email: userForm.value.correo,
         password: userForm.value.password,
         rol: userForm.value.rol,
+        categoria_especialidad: categoriaPayload,
       }
       if (transferAuth) {
         payload.confirmar_cambio_admin = transferAuth.confirmar_cambio_admin
@@ -1344,7 +1374,15 @@
               <div class="user-info">
                 <h4>{{ user.nombre }} {{ user.apellidos }}</h4>
                 <div class="user-meta mt-1">
-                  <span class="user-badge">{{ getRoleText(user.rol) }}</span>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="user-badge">{{ getRoleText(user.rol) }}</span>
+                    <span
+                      v-if="(user.rol === 3 || user.rol === 5) && user.categoriaEspecialidad"
+                      class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200"
+                    >
+                      {{ user.categoriaEspecialidad }}
+                    </span>
+                  </div>
                   <span class="text-xs text-slate-500 block mt-1"
                     >Usuario: {{ user.numeroEmpleado }}</span
                   >
@@ -1564,6 +1602,7 @@
                   :disabled="isEditingCurrentCoordinator"
                 >
                   <option :value="3">Técnico</option>
+                  <option :value="5">Auxiliar (Ayudante)</option>
                   <option :value="1">Coordinador (Admin)</option>
                 </select>
                 <p v-if="isEditingCurrentCoordinator" class="text-xs text-slate-500 mt-1">
@@ -1577,6 +1616,41 @@
                   Al guardar se iniciará la verificación en 2 pasos y el coordinador actual pasará
                   automáticamente a Técnico.
                 </p>
+              </div>
+            </div>
+
+            <!-- Categoría / Especialidad: visible únicamente para Técnico y Auxiliar (Ayudante) -->
+            <div v-if="isOperativeFormRole" class="form-group">
+              <label>Categoría / Especialidad</label>
+              <select
+                v-if="companyCategoriesForUserModal.length > 0"
+                v-model="userForm.categoriaEspecialidad"
+                class="editable-input"
+              >
+                <option value="">Sin categoría asignada</option>
+                <option
+                  v-for="cat in companyCategoriesForUserModal"
+                  :key="cat"
+                  :value="cat"
+                >
+                  {{ cat }}
+                </option>
+              </select>
+              <div
+                v-else
+                class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 flex items-center justify-between gap-2 flex-wrap"
+              >
+                <span>
+                  Aún no has seleccionado categorías para tu empresa. Configúralas en
+                  <strong>Gestión de Categorías y Áreas</strong>.
+                </span>
+                <button
+                  type="button"
+                  class="font-bold underline text-amber-900 cursor-pointer"
+                  @click="(isUserModalOpen = false, router.push({ name: 'subareas-manager' }))"
+                >
+                  Ir a Categorías
+                </button>
               </div>
             </div>
 

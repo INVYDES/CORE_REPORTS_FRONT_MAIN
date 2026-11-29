@@ -34,7 +34,7 @@
   }
 
   const handleOpenReportModal = () => {
-    if (currentUser.value?.rol === 3) {
+    if (currentUser.value?.rol === 3 || currentUser.value?.rol === 5) {
       showReportModal.value = true
     }
   }

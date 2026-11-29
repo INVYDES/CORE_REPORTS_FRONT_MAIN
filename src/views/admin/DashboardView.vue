@@ -334,7 +334,7 @@
       <!-- ========================================== -->
       <!-- TECHNICIAN VIEW (Role 3)                  -->
       <!-- ========================================== -->
-      <div v-else-if="currentUser.rol === 3" class="tech-dashboard">
+      <div v-else-if="currentUser.rol === 3 || currentUser.rol === 5" class="tech-dashboard">
         <div class="tech-header flex justify-between items-center mb-6">
           <div>
             <h2>Mi Día de Trabajo</h2>

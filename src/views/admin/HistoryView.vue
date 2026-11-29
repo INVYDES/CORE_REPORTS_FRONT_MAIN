@@ -154,9 +154,9 @@
     return u ? `${u.nombre} ${u.apellidos || ''}`.trim() : 'Sin asignar'
   }
 
-  // Solo técnicos activos en el selector de filtro (archivados se agrupan en "Otros técnicos")
+  // Solo técnicos y auxiliares activos en el selector de filtro (archivados se agrupan en "Otros técnicos")
   const filterableTechnicians = computed(() =>
-    rawUsers.value.filter((u: any) => Number(u.rol) === 3)
+    rawUsers.value.filter((u: any) => Number(u.rol) === 3 || Number(u.rol) === 5)
   )
 
   const activeTechIds = computed(
@@ -198,12 +198,12 @@
   const workerFilter = ref<string>('all')
 
   const isFilteringOtrosTecnicos = computed(
-    () => currentUser.value?.rol !== 3 && workerFilter.value === 'otros_tecnicos'
+    () => currentUser.value?.rol !== 3 && currentUser.value?.rol !== 5 && workerFilter.value === 'otros_tecnicos'
   )
 
   const targetUserId = computed<number | null>(() => {
     const uid = Number((currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario)
-    if (currentUser.value?.rol === 3) return uid
+    if (currentUser.value?.rol === 3 || currentUser.value?.rol === 5) return uid
     if (workerFilter.value === 'all' || workerFilter.value === 'otros_tecnicos' || !workerFilter.value) {
       return null
     }

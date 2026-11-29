@@ -69,7 +69,7 @@
     users.value.forEach((u: any) => {
       const uDep = u.dependencia_id ?? u.idDependencia
       if (depId && uDep && Number(uDep) !== Number(depId)) return
-      if (Number(u.rol) !== 3) return
+      if (Number(u.rol) !== 3 && Number(u.rol) !== 5) return
       const id = String(u.id ?? u.idUsuario ?? '')
       if (id) set.add(id)
     })
@@ -104,7 +104,7 @@
     users.value.forEach((u: any) => {
       const uDep = u.dependencia_id ?? u.idDependencia
       if (depId && uDep && Number(uDep) !== Number(depId)) return
-      if (Number(u.rol) !== 3) return
+      if (Number(u.rol) !== 3 && Number(u.rol) !== 5) return
       const id = String(u.id ?? u.idUsuario ?? '')
       const fullName = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
       if (id && fullName) {
@@ -211,7 +211,7 @@
           return false
         }
 
-        if (currentUser.value?.rol === 3) {
+        if (currentUser.value?.rol === 3 || currentUser.value?.rol === 5) {
           const uid = (currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario
           if (Number((ticket as any).usuarioAsignadoId) !== Number(uid)) {
             return false
@@ -385,7 +385,7 @@
           </select>
         </div>
 
-        <div class="filter-item" v-if="currentUser?.rol !== 3">
+        <div class="filter-item" v-if="currentUser?.rol !== 3 && currentUser?.rol !== 5">
           <Filter :size="16" class="icon" />
           <select v-model="userFilter">
             <option value="">Todos los Usuarios</option>

@@ -228,7 +228,7 @@
   const activeTechIds = computed(() => {
     const set = new Set<number>()
     users.value.forEach((u: any) => {
-      if (Number(u.rol) !== 3) return
+      if (Number(u.rol) !== 3 && Number(u.rol) !== 5) return
       const id = Number(u.id ?? u.idUsuario)
       if (id) set.add(id)
     })
@@ -260,7 +260,7 @@
     const map = new Map<number, string>()
     users.value.forEach((u: any) => {
       const id = Number(u.id ?? u.idUsuario)
-      if (!id || Number(u.rol) !== 3) return
+      if (!id || (Number(u.rol) !== 3 && Number(u.rol) !== 5)) return
       const name = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
       if (name) map.set(id, name)
     })
@@ -306,7 +306,7 @@
         )
         // Role security (#23): technicians only see reports created by themselves
         .filter(r => {
-          if (currentUser.value?.rol === 3 && uid !== undefined) {
+          if ((currentUser.value?.rol === 3 || currentUser.value?.rol === 5) && uid !== undefined) {
             return Number(r.creadoPor) === Number(uid)
           }
           return true

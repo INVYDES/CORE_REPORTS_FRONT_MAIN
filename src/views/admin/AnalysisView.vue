@@ -563,6 +563,95 @@
         </div>
       </div>
     </section>
+
+    <!-- Tier 4: Métricas por Categoría de Especialidad (Pastel + Barras por Frecuencia) -->
+    <section class="w-full space-y-6">
+      <div class="mt-2">
+        <h2 class="text-xl font-bold text-gray-800 border-b border-gray-200 pb-2">
+          Incidencias y Servicios por Categoría
+        </h2>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Gráfica de Pastel: Total de fallas/servicios por categoría -->
+        <div
+          class="chart-card w-full overflow-hidden bg-white rounded-xl border border-gray-100 shadow-sm p-6 hover:shadow-md transition-shadow duration-200 flex flex-col"
+        >
+          <div class="mb-4">
+            <h3 class="chart-header text-base font-semibold text-gray-900">
+              Total de Fallas e Incidencias por Categoría
+            </h3>
+            <p class="text-xs text-gray-500 mt-1">
+              Distribución proporcional según la categoría de especialidad ({{ timeFilter }})
+            </p>
+          </div>
+
+          <div
+            v-if="categoryPieData.total === 0"
+            class="flex-1 flex items-center justify-center min-h-[300px] text-sm text-gray-400"
+          >
+            Sin incidencias o servicios registrados en este periodo.
+          </div>
+          <div v-else class="chart-container w-full">
+            <apexchart
+              :key="'cat-pie-' + timeFilter + '-' + selectedTechnician + '-' + categoryPieData.total"
+              type="pie"
+              height="340"
+              :options="categoryPieOptions"
+              :series="categoryPieData.series"
+            />
+          </div>
+        </div>
+
+        <!-- Gráfica de Barras: Selector de Categoría + Frecuencia (Día, Semana, Mes, Año) -->
+        <div
+          class="chart-card w-full overflow-hidden bg-white rounded-xl border border-gray-100 shadow-sm p-6 hover:shadow-md transition-shadow duration-200 flex flex-col"
+        >
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
+            <div>
+              <h3 class="chart-header text-base font-semibold text-gray-900">
+                Frecuencia por Categoría
+              </h3>
+              <p class="text-xs text-gray-500 mt-1">
+                Evolución de incidencias y servicios por día, semana, mes o año
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2" data-html2canvas-ignore="true">
+              <select
+                v-model="selectedBarCategory"
+                class="bg-gray-50 border border-gray-200 text-gray-700 text-xs rounded-lg p-2 outline-none focus:border-blue-500"
+              >
+                <option value="TODAS">Todas las categorías</option>
+                <option v-for="cat in availableBarCategories" :key="cat" :value="cat">
+                  {{ cat }}
+                </option>
+              </select>
+
+              <select
+                v-model="barFrequency"
+                class="bg-gray-50 border border-gray-200 text-gray-700 text-xs rounded-lg p-2 outline-none focus:border-blue-500"
+              >
+                <option value="dia">Día (últimos 14 días)</option>
+                <option value="semana">Semana (últimas 8 semanas)</option>
+                <option value="mes">Mes (año actual)</option>
+                <option value="anio">Año (histórico)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="chart-container w-full">
+            <apexchart
+              :key="'cat-bar-' + selectedBarCategory + '-' + barFrequency + '-' + selectedTechnician"
+              type="bar"
+              height="340"
+              :options="categoryBarOptions"
+              :series="categoryBarSeries"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -782,10 +871,15 @@
             esRetrabajo: !!r.es_retrabajo,
             responsableId: r.responsable_id ? Number(r.responsable_id) : undefined,
             ejecutoresIds: execIds,
+            categoriaEspecialidad:
+              r.categoria_especialidad ||
+              r.creador?.categoria_especialidad ||
+              r.ejecutores?.[0]?.usuario?.categoria_especialidad ||
+              '',
             materiales: [],
             evidenciaFotografica: [],
             estatusReporte: estatusRepLabel(r.estatus),
-          } as Reporte
+          } as any
         })
       }
 
@@ -796,6 +890,9 @@
           return {
             id: tid,
             idDependencia: t.dependencia_id,
+            usuarioAsignadoId: t.usuario_asignado_id ? Number(t.usuario_asignado_id) : null,
+            categoriaEspecialidad:
+              t.categoria_especialidad || t.asignado?.categoria_especialidad || '',
             folio: t.folio,
             asunto: t.asunto,
             descripcion: t.descripcion || '',
@@ -806,7 +903,7 @@
             fechaSolicitud: t.fecha_solicitud ? stripUtcSuffix(t.fecha_solicitud) : utcALocal(t.created_at),
             fechaAtencion: stripUtcSuffix(t.fecha_atencion || ''),
             atendio: '',
-          }
+          } as any
         })
       }
 
@@ -817,6 +914,9 @@
           return {
             id: sid,
             idDependencia: s.dependencia_id,
+            usuarioAsignadoId: s.usuario_asignado_id ? Number(s.usuario_asignado_id) : null,
+            categoriaEspecialidad:
+              s.categoria_especialidad || s.asignado?.categoria_especialidad || '',
             folio: s.folio,
             asunto: s.asunto,
             descripcion: s.descripcion || '',
@@ -830,7 +930,7 @@
             asignadoA: '',
             solicitante: s.solicitante || '',
             cargo: s.cargo || '',
-          }
+          } as any
         })
       }
 
@@ -899,15 +999,36 @@
 
   const realTechs = ref<any[]>([])
   const knownTechNames = ref<Map<number, string>>(new Map())
+  const techCategoryById = ref<Map<number, string>>(new Map())
+  const companyCategories = ref<string[]>([])
+
   onMounted(async () => {
     try {
-      const res = await client.get('/tecnicos').then(r => r.data)
-      const list = res.data || res
-      realTechs.value = Array.isArray(list)
-        ? list
-            .filter((u: any) => Number(u.rol) === 3)
+      const [tecRes, empRes] = await Promise.allSettled([
+        client.get('/tecnicos').then(r => r.data),
+        client.get('/empresa').then(r => r.data),
+      ])
+      if (tecRes.status === 'fulfilled') {
+        const list = tecRes.value?.data || tecRes.value
+        if (Array.isArray(list)) {
+          const catMap = new Map<number, string>()
+          list.forEach((u: any) => {
+            const cat = String(u.categoria_especialidad || u.categoriaEspecialidad || '').trim()
+            if (u.id && cat) catMap.set(Number(u.id), cat)
+          })
+          techCategoryById.value = catMap
+          realTechs.value = list
+            .filter((u: any) => Number(u.rol) === 3 || Number(u.rol) === 5)
             .map((u: any) => ({ id: u.id, nombre: `${u.nombre} ${u.apellidos}` }))
-        : []
+        }
+      }
+      if (empRes.status === 'fulfilled') {
+        const emp = empRes.value?.data || empRes.value
+        const cats = emp?.categoriasServicio ?? emp?.categorias_servicio
+        if (Array.isArray(cats)) {
+          companyCategories.value = cats.filter((c: unknown) => typeof c === 'string')
+        }
+      }
     } catch {}
   })
 
@@ -1534,5 +1655,273 @@
     },
     legend: { show: false },
     grid: { borderColor: '#f3f4f6' },
+  }))
+
+  // =========================================================================
+  // Tier 4: Métricas por Categoría de Especialidad (Pastel + Barras)
+  // =========================================================================
+  const selectedBarCategory = ref<string>('TODAS')
+  const barFrequency = ref<'dia' | 'semana' | 'mes' | 'anio'>('mes')
+
+  interface ActivityCategoryPoint {
+    categoria: string
+    fecha: string
+    techIds: number[]
+  }
+
+  const resolveCategoryLabel = (direct?: string | null, uid?: number | null): string => {
+    const clean = String(direct || '').trim()
+    if (clean) return clean
+    if (uid && techCategoryById.value.has(Number(uid))) {
+      return techCategoryById.value.get(Number(uid)) || 'Sin categoría'
+    }
+    return 'Sin categoría'
+  }
+
+  // Todas las incidencias/servicios históricos de la empresa (sin doble conteo de reportes ligados)
+  const allCompanyCategoryActivities = computed<ActivityCategoryPoint[]>(() => {
+    const depId = myCompanyId.value
+    const items: ActivityCategoryPoint[] = []
+
+    realTickets.value
+      .filter((t: any) => t.idDependencia === depId)
+      .forEach((t: any) => {
+        const uid = t.usuarioAsignadoId ? Number(t.usuarioAsignadoId) : null
+        const rep = realReports.value.find(
+          (r: any) => r.tipoReporte === 'Ticket' && Number(r.origenDatosId) === Number(t.id)
+        ) as any
+        const techIds = Array.from(
+          new Set([...(uid ? [uid] : []), ...((rep?.ejecutoresIds as number[]) || [])])
+        )
+        const cat = resolveCategoryLabel(
+          t.categoriaEspecialidad || rep?.categoriaEspecialidad,
+          uid ?? techIds[0] ?? null
+        )
+        items.push({ categoria: cat, fecha: t.fechaSolicitud || '', techIds })
+      })
+
+    realServices.value
+      .filter((s: any) => s.idDependencia === depId)
+      .forEach((s: any) => {
+        const uid = s.usuarioAsignadoId ? Number(s.usuarioAsignadoId) : null
+        const rep = realReports.value.find(
+          (r: any) =>
+            r.tipoReporte === 'Servicio Programado' && Number(r.origenDatosId) === Number(s.id)
+        ) as any
+        const techIds = Array.from(
+          new Set([...(uid ? [uid] : []), ...((rep?.ejecutoresIds as number[]) || [])])
+        )
+        const cat = resolveCategoryLabel(
+          s.categoriaEspecialidad || rep?.categoriaEspecialidad,
+          uid ?? techIds[0] ?? null
+        )
+        items.push({
+          categoria: cat,
+          fecha: s.fechaAsignacion || s.fechaVencimiento || '',
+          techIds,
+        })
+      })
+
+    realReports.value
+      .filter((r: any) => r.idDependencia === depId && r.tipoReporte === 'Libre')
+      .forEach((r: any) => {
+        const techIds: number[] = Array.isArray(r.ejecutoresIds) ? r.ejecutoresIds : []
+        const cat = resolveCategoryLabel(
+          r.categoriaEspecialidad,
+          techIds[0] ?? r.creadoPor ?? null
+        )
+        items.push({ categoria: cat, fecha: r.fechaElaboracion || '', techIds })
+      })
+
+    if (selectedTechnician.value !== null) {
+      const target = Number(selectedTechnician.value)
+      return items.filter(i => i.techIds.includes(target))
+    }
+
+    return items
+  })
+
+  // Gráfica de Pastel: respeta el filtro temporal global (timeFilter) y técnico seleccionado
+  const categoryPieData = computed(() => {
+    const counts = new Map<string, number>()
+    allCompanyCategoryActivities.value
+      .filter(item => checkDateFilter(item.fecha))
+      .forEach(item => {
+        counts.set(item.categoria, (counts.get(item.categoria) || 0) + 1)
+      })
+
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
+    const labels = sorted.map(([cat]) => cat)
+    const series = sorted.map(([, val]) => val)
+    const total = series.reduce((acc, n) => acc + n, 0)
+    return { labels, series, total }
+  })
+
+  const categoryPiePalette = [
+    '#2563EB',
+    '#10B981',
+    '#F59E0B',
+    '#EF4444',
+    '#8B5CF6',
+    '#06B6D4',
+    '#EC4899',
+    '#84CC16',
+    '#F97316',
+    '#6366F1',
+    '#14B8A6',
+    '#64748B',
+  ]
+
+  const categoryPieOptions = computed(() => ({
+    chart: { type: 'pie', toolbar: { show: false } },
+    labels: categoryPieData.value.labels,
+    colors: categoryPiePalette,
+    legend: { position: 'bottom', fontSize: '12px' },
+    dataLabels: {
+      enabled: true,
+      formatter: (val: number) => `${Math.round(val)}%`,
+    },
+    tooltip: {
+      y: {
+        formatter: (val: number) => `${val} ${val === 1 ? 'incidencia' : 'incidencias'}`,
+      },
+    },
+  }))
+
+  // Categorías disponibles para el selector de la gráfica de barras
+  const availableBarCategories = computed(() => {
+    const set = new Set<string>(companyCategories.value)
+    allCompanyCategoryActivities.value.forEach(i => {
+      if (i.categoria) set.add(i.categoria)
+    })
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'))
+  })
+
+  // Gráfica de Barras: frecuencia por Día / Semana / Mes / Año para la categoría elegida
+  const categoryBarData = computed(() => {
+    const filtered = allCompanyCategoryActivities.value.filter(
+      item =>
+        selectedBarCategory.value === 'TODAS' || item.categoria === selectedBarCategory.value
+    )
+    const now = new Date()
+    const monthsShort = [
+      'Ene',
+      'Feb',
+      'Mar',
+      'Abr',
+      'May',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dic',
+    ]
+
+    const labels: string[] = []
+    const values: number[] = []
+
+    if (barFrequency.value === 'dia') {
+      // Últimos 14 días
+      for (let offset = 13; offset >= 0; offset--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset)
+        labels.push(`${d.getDate()} ${monthsShort[d.getMonth()]}`)
+        const count = filtered.filter(item => {
+          const dt = parseLocalDate(item.fecha)
+          return (
+            !!dt &&
+            dt.getFullYear() === d.getFullYear() &&
+            dt.getMonth() === d.getMonth() &&
+            dt.getDate() === d.getDate()
+          )
+        }).length
+        values.push(count)
+      }
+    } else if (barFrequency.value === 'semana') {
+      // Últimas 8 semanas (agrupadas por semana calendario Lun-Dom)
+      const dayOfWeek = (now.getDay() + 6) % 7 // 0 = Lunes
+      const thisMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek)
+      for (let w = 7; w >= 0; w--) {
+        const start = new Date(
+          thisMonday.getFullYear(),
+          thisMonday.getMonth(),
+          thisMonday.getDate() - w * 7
+        )
+        const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59)
+        labels.push(`Sem ${start.getDate()} ${monthsShort[start.getMonth()]}`)
+        const count = filtered.filter(item => {
+          const dt = parseLocalDate(item.fecha)
+          return !!dt && dt >= start && dt <= end
+        }).length
+        values.push(count)
+      }
+    } else if (barFrequency.value === 'mes') {
+      // 12 meses del año actual
+      const year = now.getFullYear()
+      for (let m = 0; m < 12; m++) {
+        labels.push(monthsShort[m] || '')
+        const count = filtered.filter(item => {
+          const dt = parseLocalDate(item.fecha)
+          return !!dt && dt.getFullYear() === year && dt.getMonth() === m
+        }).length
+        values.push(count)
+      }
+    } else {
+      // Por año (desde el año más antiguo registrado hasta el actual, mínimo últimos 5 años)
+      const years = filtered
+        .map(item => parseLocalDate(item.fecha)?.getFullYear())
+        .filter((y): y is number => typeof y === 'number' && !isNaN(y))
+      const currentYear = now.getFullYear()
+      const minYear = years.length ? Math.min(...years, currentYear - 4) : currentYear - 4
+      const maxYear = Math.max(...years, currentYear)
+      for (let y = minYear; y <= maxYear; y++) {
+        labels.push(String(y))
+        const count = filtered.filter(item => parseLocalDate(item.fecha)?.getFullYear() === y)
+          .length
+        values.push(count)
+      }
+    }
+
+    return { labels, values }
+  })
+
+  const categoryBarSeries = computed(() => [
+    {
+      name:
+        selectedBarCategory.value === 'TODAS'
+          ? 'Todas las categorías'
+          : selectedBarCategory.value,
+      data: categoryBarData.value.values,
+    },
+  ])
+
+  const categoryBarOptions = computed(() => ({
+    chart: { type: 'bar', toolbar: { show: false } },
+    plotOptions: {
+      bar: {
+        borderRadius: 6,
+        columnWidth: '55%',
+      },
+    },
+    colors: ['#2563EB'],
+    dataLabels: { enabled: true },
+    xaxis: {
+      categories: categoryBarData.value.labels,
+      labels: {
+        rotate: -35,
+        hideOverlappingLabels: true,
+        style: { fontSize: '11px' },
+      },
+    },
+    yaxis: {
+      title: { text: 'Incidencias / Servicios' },
+      min: 0,
+      forceNiceScale: true,
+      labels: {
+        formatter: (val: number) => String(Math.round(val)),
+      },
+    },
+    grid: { borderColor: '#f3f4f6', strokeDashArray: 4 },
   }))
 </script>

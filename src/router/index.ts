@@ -160,7 +160,7 @@ const router = createRouter({
           path: 'history',
           name: 'history',
           component: () => import('../views/admin/HistoryView.vue'),
-          meta: { allowedRoles: [1, 2, 3] },
+          meta: { allowedRoles: [1, 2, 3, 5] },
         },
 
         {
@@ -174,21 +174,21 @@ const router = createRouter({
           path: 'reports/new',
           name: 'reports-new',
           component: () => import('../views/admin/reports/ReportCreateView.vue'),
-          meta: { allowedRoles: [3] },
+          meta: { allowedRoles: [3, 5] },
         },
 
         {
           path: 'reports/list',
           name: 'reports',
           component: () => import('../views/admin/reports/ReportListView.vue'),
-          meta: { allowedRoles: [1, 2, 3] },
+          meta: { allowedRoles: [1, 2, 3, 5] },
         },
 
         {
           path: 'reports/:id',
           name: 'report-detail',
           component: () => import('../views/admin/reports/ReportDetailView.vue'),
-          meta: { allowedRoles: [1, 2, 3] },
+          meta: { allowedRoles: [1, 2, 3, 5] },
         },
 
         {

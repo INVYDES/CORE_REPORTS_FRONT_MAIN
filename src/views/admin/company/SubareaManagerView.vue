@@ -4,8 +4,9 @@
   import { storeToRefs } from 'pinia'
   import { areasApi } from '../../../api/areas'
   import client from '../../../api/client'
+  import { CATEGORIAS_SERVICIO } from '../../../config/categorias'
   import { useToast } from 'vue-toastification'
-  import { Network, Trash2, Save, Map } from 'lucide-vue-next'
+  import { Network, Trash2, Save, Map, Tags, CheckSquare, Square } from 'lucide-vue-next'
 
   const authStore = useAuthStore()
   const { currentUser } = storeToRefs(authStore)
@@ -26,16 +27,61 @@
   const localSubareas = ref<AreaOperativa[]>([])
   const loading = ref(false)
 
+  // Categorías de servicio habilitadas para esta empresa
+  const selectedCategories = ref<string[]>([])
+  const savingCategories = ref(false)
+
+  const toggleCategory = (cat: string) => {
+    const idx = selectedCategories.value.indexOf(cat)
+    if (idx === -1) {
+      selectedCategories.value.push(cat)
+    } else {
+      selectedCategories.value.splice(idx, 1)
+    }
+  }
+
+  const selectAllCategories = () => {
+    selectedCategories.value = [...CATEGORIAS_SERVICIO]
+  }
+
+  const clearAllCategories = () => {
+    selectedCategories.value = []
+  }
+
+  const saveCategories = async () => {
+    if (savingCategories.value) return
+    savingCategories.value = true
+    try {
+      const res = await client
+        .put('/empresa', { categoriasServicio: selectedCategories.value })
+        .then(r => r.data)
+      const data = res?.data || res
+      const saved = data?.categoriasServicio ?? data?.categorias_servicio
+      if (Array.isArray(saved)) {
+        selectedCategories.value = saved
+      }
+      toast.success('Categorías de servicio guardadas correctamente')
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'No se pudieron guardar las categorías')
+    } finally {
+      savingCategories.value = false
+    }
+  }
+
   const fetchAreas = async () => {
     loading.value = true
     try {
-      // Nombre real de la empresa desde el backend (fuente: dependencia en sesión)
+      // Nombre real y categorías de servicio de la empresa desde el backend
       client
         .get('/empresa')
         .then(r => r.data)
         .then(res => {
           const empresa = res?.data || res
           if (empresa?.nombre) companyName.value = empresa.nombre
+          const cats = empresa?.categoriasServicio ?? empresa?.categorias_servicio
+          if (Array.isArray(cats)) {
+            selectedCategories.value = cats.filter((c: unknown) => typeof c === 'string')
+          }
         })
         .catch(() => {})
 
@@ -163,8 +209,10 @@
     <!-- Main Header -->
     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
       <div class="w-full sm:w-auto">
-        <h2 class="text-2xl font-bold text-slate-900">Gestión de Subdependencias / Áreas</h2>
-        <p class="text-slate-500 mt-1">Administración de áreas operativas para {{ companyName }}</p>
+        <h2 class="text-2xl font-bold text-slate-900">Gestión de Categorías y Áreas</h2>
+        <p class="text-slate-500 mt-1">
+          Configura las categorías de servicio y áreas operativas para {{ companyName }}
+        </p>
       </div>
 
       <button
@@ -177,7 +225,77 @@
     </div>
 
     <div class="dashboard-grid">
-      <!-- SECTION: List of Areas -->
+      <!-- SECTION 1: Categorías de Servicio (3 columnas con casillas) -->
+      <section class="settings-section mb-6">
+        <div class="section-header flex-wrap justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <Tags class="text-blue-600" :size="20" />
+            <h3>Categorías de Servicio</h3>
+            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+              {{ selectedCategories.length }} de {{ CATEGORIAS_SERVICIO.length }} seleccionadas
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              class="btn-outline text-xs flex items-center gap-1.5"
+              @click="selectAllCategories"
+            >
+              <CheckSquare :size="14" />
+              Seleccionar todas
+            </button>
+            <button
+              type="button"
+              class="btn-outline text-xs flex items-center gap-1.5"
+              @click="clearAllCategories"
+            >
+              <Square :size="14" />
+              Quitar todas
+            </button>
+            <button
+              type="button"
+              class="btn-primary text-xs flex items-center gap-1.5"
+              :disabled="savingCategories"
+              @click="saveCategories"
+            >
+              <Save :size="14" />
+              {{ savingCategories ? 'Guardando...' : 'Guardar Categorías' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="card p-5">
+          <p class="text-xs text-slate-500 mb-4">
+            Marca las especialidades que atiende tu empresa. Estas categorías estarán disponibles para
+            asignarse a tus <strong>Técnicos</strong> y <strong>Auxiliares (Ayudantes)</strong> y
+            se registrarán automáticamente en métricas.
+          </p>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <label
+              v-for="cat in CATEGORIAS_SERVICIO"
+              :key="cat"
+              class="flex items-center gap-2.5 px-3 py-2.5 rounded-lg border cursor-pointer select-none transition-all text-sm"
+              :class="
+                selectedCategories.includes(cat)
+                  ? 'bg-blue-50/70 border-blue-400 text-blue-900 font-semibold'
+                  : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+              "
+            >
+              <input
+                type="checkbox"
+                class="w-4 h-4 accent-blue-600 rounded cursor-pointer flex-shrink-0"
+                :checked="selectedCategories.includes(cat)"
+                @change="toggleCategory(cat)"
+              />
+              <span class="truncate">{{ cat }}</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: List of Areas -->
       <section class="settings-section">
         <div class="section-header">
           <Map class="text-indigo-600" :size="20" />
