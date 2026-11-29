@@ -144,6 +144,10 @@
 
   const selectedTechnician = ref<any>('')
   const assignTicket = async () => {
+    if (isTicketClosed.value) {
+      toast.warning('Este ticket ya está cerrado y no puede ser reasignado.')
+      return
+    }
     const tech = technicians.value.find((t: any) => t.id === Number(selectedTechnician.value))
     if (!ticket.value || !tech || saving.value) return
     saving.value = true
@@ -428,9 +432,11 @@
             </div>
           </div>
 
-          <!--Reasignar ticket/card-->
-          <!-- Only admin_tecnico, no one else can have acces to this! 1:ADMIN-->
-          <div v-if="currentUser?.rol === 1 || currentUser?.rol === 2" class="card assignment-card">
+          <!--Reasignar ticket/card: oculto cuando el ticket ya está resuelto/cerrado-->
+          <div
+            v-if="(currentUser?.rol === 1 || currentUser?.rol === 2) && !isTicketClosed"
+            class="card assignment-card"
+          >
             <!-- Title-->
             <h3>{{ ticket.atendio ? 'Reasignar Ticket' : 'Asignar Técnico' }}</h3>
 
@@ -446,7 +452,11 @@
             <button
               class="btn-action mt-2"
               @click="assignTicket"
-              :disabled="!selectedTechnician || selectedTechnician === ticket.atendio"
+              :disabled="
+                !selectedTechnician ||
+                Number(selectedTechnician) === Number(ticket.usuarioAsignadoId) ||
+                saving
+              "
             >
               Confirmar Asignación
             </button>

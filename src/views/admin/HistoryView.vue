@@ -154,18 +154,59 @@
     return u ? `${u.nombre} ${u.apellidos || ''}`.trim() : 'Sin asignar'
   }
 
-  // Solo técnicos en el selector de filtro (excluye administradores)
+  // Solo técnicos activos en el selector de filtro (archivados se agrupan en "Otros técnicos")
   const filterableTechnicians = computed(() =>
     rawUsers.value.filter((u: any) => Number(u.rol) === 3)
   )
 
+  const activeTechIds = computed(
+    () => new Set(filterableTechnicians.value.map((u: any) => Number(u.id ?? u.idUsuario)))
+  )
+
+  const adminUserIds = computed(
+    () =>
+      new Set(
+        rawUsers.value
+          .filter((u: any) => [1, 2, 4].includes(Number(u.rol)))
+          .map((u: any) => Number(u.id ?? u.idUsuario))
+      )
+  )
+
+  const isArchivedHistoryUser = (uid: any, userObj?: any): boolean => {
+    const id = Number(uid)
+    if (!id) return false
+    const rol = userObj?.rol !== undefined ? Number(userObj.rol) : null
+    if (rol === 1 || rol === 2 || rol === 4) return false
+    if (adminUserIds.value.has(id)) return false
+    return Boolean(userObj?.deleted_at) || !activeTechIds.value.has(id)
+  }
+
+  const hasArchivedInHistory = computed(() => {
+    const inTickets = rawTickets.value.some((t: any) =>
+      isArchivedHistoryUser(t.usuario_asignado_id, t.asignado)
+    )
+    const inServices = rawServices.value.some((s: any) =>
+      isArchivedHistoryUser(s.usuario_asignado_id, s.asignado)
+    )
+    const inReports = rawReportes.value.some((r: any) =>
+      isArchivedHistoryUser(r.creado_por ?? r.creadoPor, r.creador)
+    )
+    return inTickets || inServices || inReports
+  })
+
   // Filtro de usuario para Admins: por defecto toda la empresa o un técnico específico.
   const workerFilter = ref<string>('all')
+
+  const isFilteringOtrosTecnicos = computed(
+    () => currentUser.value?.rol !== 3 && workerFilter.value === 'otros_tecnicos'
+  )
 
   const targetUserId = computed<number | null>(() => {
     const uid = Number((currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario)
     if (currentUser.value?.rol === 3) return uid
-    if (workerFilter.value === 'all' || !workerFilter.value) return null
+    if (workerFilter.value === 'all' || workerFilter.value === 'otros_tecnicos' || !workerFilter.value) {
+      return null
+    }
     const parsed = Number(workerFilter.value)
     return isNaN(parsed) ? null : parsed
   })
@@ -199,6 +240,9 @@
       .filter((t: any) => {
         const dep = t.dependencia_id ?? t.idDependencia
         if (dep !== undefined && idDep !== undefined && dep !== idDep) return false
+        if (isFilteringOtrosTecnicos.value) {
+          return isArchivedHistoryUser(t.usuario_asignado_id, t.asignado)
+        }
         if (filterUid !== null) {
           return Number(t.usuario_asignado_id) === filterUid
         }
@@ -242,6 +286,9 @@
       .filter((s: any) => {
         const dep = s.dependencia_id ?? s.idDependencia
         if (dep !== undefined && idDep !== undefined && dep !== idDep) return false
+        if (isFilteringOtrosTecnicos.value) {
+          return isArchivedHistoryUser(s.usuario_asignado_id, s.asignado)
+        }
         if (filterUid !== null) {
           return Number(s.usuario_asignado_id) === filterUid
         }
@@ -287,6 +334,9 @@
       .filter((r: any) => {
         const dep = r.dependencia_id ?? r.idDependencia
         if (dep !== undefined && idDep !== undefined && dep !== idDep) return false
+        if (isFilteringOtrosTecnicos.value) {
+          return isArchivedHistoryUser(r.creado_por ?? r.creadoPor, r.creador)
+        }
         if (filterUid !== null) {
           return Number(r.creado_por ?? r.creadoPor) === filterUid
         }
@@ -420,6 +470,7 @@
           >
             {{ u.nombre }} {{ u.apellidos || '' }}
           </option>
+          <option v-if="hasArchivedInHistory" value="otros_tecnicos">Otros técnicos</option>
         </select>
         <button class="btn-today" @click="goToToday">Hoy</button>
       </div>

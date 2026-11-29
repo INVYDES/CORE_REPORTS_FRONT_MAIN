@@ -62,42 +62,64 @@
     }
   }
 
+  const activeTechIds = computed(() => {
+    const depId =
+      (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
+    const set = new Set<string>()
+    users.value.forEach((u: any) => {
+      const uDep = u.dependencia_id ?? u.idDependencia
+      if (depId && uDep && Number(uDep) !== Number(depId)) return
+      if (Number(u.rol) !== 3) return
+      const id = String(u.id ?? u.idUsuario ?? '')
+      if (id) set.add(id)
+    })
+    return set
+  })
+
+  const adminUserIds = computed(() => {
+    const set = new Set<string>()
+    users.value.forEach((u: any) => {
+      const rol = Number(u.rol)
+      if (rol === 1 || rol === 2 || rol === 4) {
+        const id = String(u.id ?? u.idUsuario ?? '')
+        if (id) set.add(id)
+      }
+    })
+    return set
+  })
+
+  const isArchivedTechnicianTicket = (t: any): boolean => {
+    const uid = t.usuarioAsignadoId ? String(t.usuarioAsignadoId) : ''
+    if (!uid) return false
+    if (t.asignadoRol === 1 || t.asignadoRol === 2 || t.asignadoRol === 4) return false
+    if (adminUserIds.value.has(uid)) return false
+    return Boolean(t.asignadoArchivado) || !activeTechIds.value.has(uid)
+  }
+
   const availableUsers = computed(() => {
     const depId =
       (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
     const map = new Map<string, string>()
-    const adminIds = new Set<string>()
 
     users.value.forEach((u: any) => {
       const uDep = u.dependencia_id ?? u.idDependencia
       if (depId && uDep && Number(uDep) !== Number(depId)) return
+      if (Number(u.rol) !== 3) return
       const id = String(u.id ?? u.idUsuario ?? '')
-      const rol = Number(u.rol)
-      if (rol === 1 || rol === 2 || rol === 4) {
-        if (id) adminIds.add(id)
-        return
-      }
-      if (rol !== 3) return
       const fullName = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
       if (id && fullName) {
         map.set(id, fullName)
       }
     })
 
-    tickets.value.forEach((t: any) => {
-      if (depId && t.idDependencia !== undefined && Number(t.idDependencia) !== Number(depId))
-        return
-      if (t.usuarioAsignadoId && t.atendio) {
-        const id = String(t.usuarioAsignadoId)
-        if (t.asignadoRol === 1 || t.asignadoRol === 2 || t.asignadoRol === 4) return
-        if (!adminIds.has(id) && !map.has(id)) {
-          map.set(id, t.asignadoArchivado ? `${t.atendio} (Archivado)` : t.atendio)
-        }
-      }
-    })
-
-    return Array.from(map.entries()).map(([id, nombre]) => ({ id, nombre }))
+    return Array.from(map.entries())
+      .map(([id, nombre]) => ({ id, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
   })
+
+  const hasArchivedTechnicians = computed(() =>
+    tickets.value.some((t: any) => isArchivedTechnicianTicket(t))
+  )
 
   const fetchTickets = async () => {
     try {
@@ -209,7 +231,9 @@
           userFilter.value === '' ||
           (userFilter.value === 'sin_asignar'
             ? !(ticket as any).usuarioAsignadoId && !ticket.atendio
-            : String((ticket as any).usuarioAsignadoId) === String(userFilter.value))
+            : userFilter.value === 'otros_tecnicos'
+              ? isArchivedTechnicianTicket(ticket)
+              : String((ticket as any).usuarioAsignadoId) === String(userFilter.value))
         const matchesDate =
           dateFilter.value === '' || (ticket.fechaSolicitud || '').slice(0, 10) === dateFilter.value
 
@@ -369,6 +393,7 @@
             <option v-for="u in availableUsers" :key="u.id" :value="String(u.id)">
               {{ u.nombre }}
             </option>
+            <option v-if="hasArchivedTechnicians" value="otros_tecnicos">Otros técnicos</option>
           </select>
         </div>
 

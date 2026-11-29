@@ -225,35 +225,53 @@
   })
   watch(areaId, loadReports)
 
-  // Lista de técnicos disponibles para filtrar (activos + archivados con nombre real; excluye admins y desconocidos)
+  const activeTechIds = computed(() => {
+    const set = new Set<number>()
+    users.value.forEach((u: any) => {
+      if (Number(u.rol) !== 3) return
+      const id = Number(u.id ?? u.idUsuario)
+      if (id) set.add(id)
+    })
+    return set
+  })
+
+  const adminUserIds = computed(() => {
+    const set = new Set<number>()
+    users.value.forEach((u: any) => {
+      const rol = Number(u.rol)
+      if (rol === 1 || rol === 2 || rol === 4) {
+        const id = Number(u.id ?? u.idUsuario)
+        if (id) set.add(id)
+      }
+    })
+    return set
+  })
+
+  const isArchivedTechnicianReport = (r: any): boolean => {
+    const id = Number(r.creadoPor)
+    if (!id) return false
+    if (r.creadorRol === 1 || r.creadorRol === 2 || r.creadorRol === 4) return false
+    if (adminUserIds.value.has(id)) return false
+    return Boolean(r.creadorArchivado) || !activeTechIds.value.has(id)
+  }
+
+  // Lista de técnicos activos para filtrar (todos los archivados se agrupan en "Otros técnicos")
   const availableUsers = computed(() => {
     const map = new Map<number, string>()
-    const adminIds = new Set<number>()
     users.value.forEach((u: any) => {
       const id = Number(u.id ?? u.idUsuario)
-      const rol = Number(u.rol)
-      if (!id) return
-      if (rol === 1 || rol === 2 || rol === 4) {
-        adminIds.add(id)
-        return
-      }
-      if (rol !== 3) return
+      if (!id || Number(u.rol) !== 3) return
       const name = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
       if (name) map.set(id, name)
-    })
-    reports.value.forEach((r: any) => {
-      const id = Number(r.creadoPor)
-      if (!id || adminIds.has(id) || map.has(id)) return
-      if (r.creadorRol === 1 || r.creadorRol === 2 || r.creadorRol === 4) return
-      const realName = String(r.creadorNombre || '').trim()
-      if (realName) {
-        map.set(id, r.creadorArchivado ? `${realName} (Archivado)` : realName)
-      }
     })
     return Array.from(map.entries())
       .map(([id, nombre]) => ({ id, nombre }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre))
   })
+
+  const hasArchivedTechnicians = computed(() =>
+    reports.value.some((r: any) => isArchivedTechnicianReport(r))
+  )
 
   const reportSortBucket = (r: any): number => {
     const est = String(r.estatusRaw || r.estatusReporte || '').toLowerCase()
@@ -296,6 +314,9 @@
         // Filter by user (Admin Técnico / Admins)
         .filter(r => {
           if (filterUsuario.value === 'Todos' || !filterUsuario.value) return true
+          if (filterUsuario.value === 'otros_tecnicos') {
+            return isArchivedTechnicianReport(r)
+          }
           const targetId = Number(filterUsuario.value)
           const creadorMatch = Number(r.creadoPor) === targetId
           const ejecutorMatch = Array.isArray(r.ejecutoresIds) && r.ejecutoresIds.includes(targetId)
@@ -389,6 +410,7 @@
         <option v-for="u in availableUsers" :key="u.id" :value="String(u.id)">
           {{ u.nombre }}
         </option>
+        <option v-if="hasArchivedTechnicians" value="otros_tecnicos">Otros técnicos</option>
       </select>
 
       <!-- Dropdown List Filter Type-->

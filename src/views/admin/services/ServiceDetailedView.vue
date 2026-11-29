@@ -194,6 +194,10 @@
 
   const selectedTechnician = ref<any>('')
   const assignService = async () => {
+    if (isServiceFinalized.value) {
+      toast.warning('Este servicio ya está finalizado y no puede ser reasignado.')
+      return
+    }
     const tech = technicians.value.find((t: any) => t.id === Number(selectedTechnician.value))
     if (!service.value || !tech || saving.value) return
     saving.value = true
@@ -442,9 +446,11 @@
             </div>
           </div>
 
-          <!--Reasignar ticket/card-->
-          <!-- Only admin_tecnico, no one else can have acces to this!-->
-          <div v-if="currentUser?.rol === 1" class="card assignment-card">
+          <!--Reasignar servicio/card: oculto cuando el servicio ya está finalizado/realizado-->
+          <div
+            v-if="(currentUser?.rol === 1 || currentUser?.rol === 2) && !isServiceFinalized"
+            class="card assignment-card"
+          >
             <!-- Title-->
             <h3>{{ service.asignadoA ? 'Reasignar Servicio' : 'Asignar Técnico' }}</h3>
 
@@ -460,7 +466,11 @@
             <button
               class="btn-action mt-2"
               @click="assignService"
-              :disabled="!selectedTechnician || selectedTechnician === service.asignadoA"
+              :disabled="
+                !selectedTechnician ||
+                Number(selectedTechnician) === Number(service.usuarioAsignadoId) ||
+                saving
+              "
             >
               Confirmar Asignación
             </button>
