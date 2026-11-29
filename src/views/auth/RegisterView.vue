@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, onMounted, reactive, ref } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
   import { useRouter } from 'vue-router'
   import client from '../../api/client'
   import { useAuthStore } from '../../stores/authStore'
@@ -11,6 +11,16 @@
   const isLoading = ref(false)
   const loadingPlans = ref(true)
   const showPassword = ref(false)
+
+  // Paso de verificación de correo tras crear la cuenta.
+  const step = ref<'form' | 'verificacion'>('form')
+  const verificacionEmail = ref('')
+  const verificacionCodigo = ref('')
+  const correoEnviado = ref(false)
+  const reenviarSegundos = ref(0)
+  const pagoPendienteUrl = ref('')
+  const verificando = ref(false)
+  let reenviarTimer: ReturnType<typeof setInterval> | null = null
 
   const fiscalRegimes = [
     { code: '601', label: '601 - General de Ley Personas Morales' },
@@ -252,6 +262,71 @@
     }
   }
 
+  const detenerContador = () => {
+    if (reenviarTimer) {
+      clearInterval(reenviarTimer)
+      reenviarTimer = null
+    }
+  }
+
+  const iniciarContador = (segundos: number) => {
+    detenerContador()
+    reenviarSegundos.value = Math.max(0, Math.floor(Number(segundos) || 0))
+    if (reenviarSegundos.value === 0) return
+    reenviarTimer = setInterval(() => {
+      reenviarSegundos.value -= 1
+      if (reenviarSegundos.value <= 0) {
+        reenviarSegundos.value = 0
+        detenerContador()
+      }
+    }, 1000)
+  }
+
+  onBeforeUnmount(detenerContador)
+
+  const handleVerificar = async () => {
+    const codigo = verificacionCodigo.value.trim()
+    if (!/^\d{6}$/.test(codigo)) {
+      toast.error('Ingresa el código de 6 dígitos que enviamos a tu correo.')
+      return
+    }
+
+    verificando.value = true
+    try {
+      await useAuthStore().verificarCodigo(verificacionEmail.value, codigo)
+      toast.success('Correo verificado. ¡Bienvenido!')
+      if (pagoPendienteUrl.value) {
+        window.location.href = pagoPendienteUrl.value
+        return
+      }
+      irAlPanel()
+    } catch (e: any) {
+      toast.error(mensajeError(e, 'El código no es válido o venció. Solicita uno nuevo.'))
+    } finally {
+      verificando.value = false
+    }
+  }
+
+  const handleReenviar = async () => {
+    if (reenviarSegundos.value > 0) return
+    verificando.value = true
+    try {
+      const res = await useAuthStore().reenviarVerificacion(verificacionEmail.value)
+      correoEnviado.value = Boolean(res.correo_enviado)
+      iniciarContador(Number(res.reenviar_en_segundos) || 60)
+      toast.info(res.message || 'Si la cuenta requiere verificación, enviamos un nuevo correo.')
+    } catch (e: any) {
+      if (e?.response?.status === 429) {
+        iniciarContador(Number(e?.response?.data?.reenviar_en_segundos) || 60)
+        toast.warning('Espera un momento antes de solicitar otro correo.')
+      } else {
+        toast.error(mensajeError(e, 'No pudimos reenviar el correo. Intenta de nuevo.'))
+      }
+    } finally {
+      verificando.value = false
+    }
+  }
+
   const handleRegister = async () => {
     if (!selectedLicencia.value) {
       toast.error('Selecciona un plan para continuar')
@@ -282,29 +357,32 @@
         licenciaId: selectedPlan.value?.id ?? undefined,
       })
 
-      // Plan de pago: el backend ya creó el checkout de Mercado Pago (tarjeta de
-      // crédito o débito). Se redirige al cobro; si la cuenta debe verificar su
-      // correo, el aviso de verificación ya se envió y se atiende después del pago.
-      const urlPago = data.pago?.init_point
+      const urlPago = data.pago?.init_point || ''
+
+      // Verificación obligatoria: se muestra el código en pantalla y no se
+      // entrega sesión hasta confirmar el correo. En planes de pago se conserva
+      // el checkout creado para redirigir después de verificar.
+      if (data.requiere_verificacion) {
+        verificacionEmail.value = data.user?.email || formData.email
+        correoEnviado.value = data.correo_enviado !== false
+        pagoPendienteUrl.value = urlPago
+        iniciarContador(Number(data.reenviar_en_segundos) || 60)
+        step.value = 'verificacion'
+        toast.info(
+          correoEnviado.value
+            ? 'Cuenta creada. Revisa tu correo e ingresa el código de 6 dígitos.'
+            : 'Cuenta creada, pero no pudimos enviar el correo. Solicita uno nuevo.'
+        )
+        return
+      }
+
+      // Plan de pago sin verificación pendiente: se redirige al cobro.
       if (data.requiere_pago && urlPago) {
         if (data.token && data.user) {
           useAuthStore().applySession(data.user, data.token)
         }
         toast.success('Cuenta creada. Te llevamos a Mercado Pago para completar el pago.')
         window.location.href = urlPago
-        return
-      }
-
-      if (data.requiere_verificacion) {
-        toast.info('Cuenta creada. Verifica tu correo para activar el acceso.')
-        router.push({
-          name: 'login',
-          query: {
-            email: data.user?.email || formData.email,
-            verificar: '1',
-            enviado: data.correo_enviado === false ? '0' : '1',
-          },
-        })
         return
       }
 
@@ -366,11 +444,17 @@
         <!-- Datos cabecera (Empresa y demás cosas lol) -->
         <div class="brand">
           <div class="logo-placeholder">coreReports</div>
-          <h2>Crear Cuenta</h2>
-          <p class="subtitle">Ingrese los datos de su compañia para iniciar.</p>
+          <h2>{{ step === 'verificacion' ? 'Verifica tu correo' : 'Crear Cuenta' }}</h2>
+          <p class="subtitle">
+            {{
+              step === 'verificacion'
+                ? 'Ingresa el código de 6 dígitos que enviamos a tu correo.'
+                : 'Ingrese los datos de su compañía para iniciar.'
+            }}
+          </p>
         </div>
 
-        <form @submit.prevent="handleRegister">
+        <form v-if="step === 'form'" @submit.prevent="handleRegister">
           <!-- SECCIÓN 1 - INFORMACIÓN DE LA COMPAÑÍA-->
           <div class="form-section">
             <h3><span class="step-num">1</span> Información de la compañía</h3>
@@ -646,6 +730,58 @@
             </p>
           </div>
         </form>
+
+        <div v-else class="verificacion-panel" data-test="verificacion-panel">
+          <p class="verificacion-texto">
+            Enviamos un código de 6 dígitos a <strong>{{ verificacionEmail }}</strong>.
+            <span v-if="!correoEnviado">
+              No pudimos enviar el correo; usa "Reenviar código" para intentarlo de nuevo.
+            </span>
+          </p>
+
+          <form @submit.prevent="handleVerificar">
+            <div class="form-group">
+              <label>Código de verificación</label>
+              <input
+                v-model="verificacionCodigo"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                placeholder="000000"
+                data-test="codigo-verificacion"
+              />
+            </div>
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="btn-primary"
+                :disabled="verificando"
+                data-test="verificar-codigo"
+              >
+                {{ verificando ? 'Verificando...' : 'Verificar y entrar' }}
+              </button>
+            </div>
+          </form>
+
+          <div class="resend-row">
+            <span>¿No recibiste el correo?</span>
+            <button
+              type="button"
+              class="resend-button"
+              :disabled="reenviarSegundos > 0 || verificando"
+              data-test="reenviar-verificacion"
+              @click="handleReenviar"
+            >
+              {{ reenviarSegundos > 0 ? `Reenviar en ${reenviarSegundos}s` : 'Reenviar código' }}
+            </button>
+          </div>
+
+          <p class="login-link">
+            ¿Ya verificaste tu correo?
+            <router-link :to="{ name: 'login' }">Inicia sesión</router-link>
+          </p>
+        </div>
       </div>
     </div>
 
@@ -881,6 +1017,54 @@
       text-align: center;
       margin-top: 1rem;
       padding-bottom: 3rem;
+      font-size: 0.9rem;
+      color: #6b7280;
+
+      a {
+        color: $dark-blue;
+        font-weight: 600;
+        text-decoration: none;
+      }
+    }
+  }
+
+  // Verificación de correo tras el registro
+  .verificacion-panel {
+    .verificacion-texto {
+      margin: 0 0 1.25rem;
+      color: #475569;
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+
+    .resend-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1rem;
+      font-size: 0.9rem;
+      color: #6b7280;
+    }
+
+    .resend-button {
+      background: none;
+      border: none;
+      padding: 0;
+      color: $dark-blue;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:disabled {
+        color: #9ca3af;
+        cursor: not-allowed;
+      }
+    }
+
+    .login-link {
+      text-align: center;
+      margin-top: 1rem;
       font-size: 0.9rem;
       color: #6b7280;
 

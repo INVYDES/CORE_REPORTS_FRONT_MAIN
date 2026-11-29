@@ -170,18 +170,58 @@ describe('RegisterView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('redirige al pago aunque la cuenta deba verificar su correo', async () => {
+  it('muestra el código en pantalla y entra al verificar (plan gratis)', async () => {
+    postMock
+      .mockResolvedValueOnce({
+        data: {
+          requiere_pago: false,
+          requiere_verificacion: true,
+          correo_enviado: true,
+          reenviar_en_segundos: 0,
+          user: usuario,
+          licencia: planes[0],
+        },
+      })
+      .mockResolvedValueOnce({ data: { user: usuario, token: 'sesion-verificada' } })
+
+    const wrapper = await montar()
+    await llenarFormulario(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="verificacion-panel"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('ana@empresa.mx')
+    expect(push).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-test="codigo-verificacion"]').setValue('123456')
+    await wrapper.find('[data-test="verificacion-panel"] form').trigger('submit')
+    await flushPromises()
+
+    expect(postMock).toHaveBeenNthCalledWith(2, '/auth/verificar-codigo', {
+      email: 'ana@empresa.mx',
+      codigo: '123456',
+    })
+    expect(push).toHaveBeenCalledWith({ name: 'dashboard' })
+    expect(sessionStorage.getItem('token')).toBe('sesion-verificada')
+  })
+
+  it('tras verificar un plan de pago redirige al checkout de Mercado Pago', async () => {
     const ubicacion = { href: '' }
     vi.stubGlobal('location', ubicacion)
-    postMock.mockResolvedValue({
-      data: {
-        requiere_pago: true,
-        requiere_verificacion: true,
-        user: usuario,
-        licencia: planes[1],
-        pago: { init_point: 'https://mp.test/verificar', preference_id: 'pref-2' },
-      },
-    })
+    postMock
+      .mockResolvedValueOnce({
+        data: {
+          requiere_pago: true,
+          requiere_verificacion: true,
+          correo_enviado: true,
+          reenviar_en_segundos: 0,
+          user: usuario,
+          licencia: planes[1],
+          pago: { init_point: 'https://mp.test/verificar', preference_id: 'pref-2' },
+        },
+      })
+      .mockResolvedValueOnce({ data: { user: usuario, token: 'sesion' } })
+
     const wrapper = await montar()
 
     await wrapper.find('[data-test="plan-select"]').setValue('tok-5m')
@@ -189,8 +229,15 @@ describe('RegisterView', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
+    expect(ubicacion.href).toBe('')
+    expect(wrapper.find('[data-test="verificacion-panel"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="codigo-verificacion"]').setValue('123456')
+    await wrapper.find('[data-test="verificacion-panel"] form').trigger('submit')
+    await flushPromises()
+
     expect(ubicacion.href).toBe('https://mp.test/verificar')
-    expect(push).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('token')).toBe('sesion')
     vi.unstubAllGlobals()
   })
 
