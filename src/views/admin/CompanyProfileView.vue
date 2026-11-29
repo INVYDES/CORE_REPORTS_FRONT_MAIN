@@ -196,7 +196,7 @@
     return {
       idUsuario: u.id,
       idDependencia: u.dependencia_id,
-      numeroEmpleado: u.numero_empleado || `EMP-${depId}${String(u.id).padStart(3, '0')}`,
+      numeroEmpleado: u.numero_empleado || `${depId}${String(u.id).padStart(3, '0')}`,
       rol: Number(u.rol),
       nombre: u.nombre || '',
       apellidos: u.apellidos || '',
@@ -271,19 +271,21 @@
     }
   }
 
-  // Genera el siguiente ID de empleado consecutivo: EMP-{id_dependencia}{consecutivo} (ej. EMP-1001, EMP-1002...)
-  const getNextEmployeeNumber = () => {
+  // Previsualización del siguiente código de Usuario automático: {id_cliente}{consecutivo 3 dígitos} (ej. 11001, 11002...)
+  const getNextUserCode = () => {
     const depId =
+      company.value?.idDependencia ??
       (currentUser.value as any)?.dependencia_id ??
       (currentUser.value as any)?.idDependencia ??
       1
-    const prefix = `EMP-${depId}`
+    const prefix = String(depId)
+    const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d{3,})$`)
     let maxNum = 0
     for (const u of localUsers.value) {
-      const numEmp = String(u.numeroEmpleado || u.numero_empleado || '').toUpperCase().trim()
-      if (numEmp.startsWith(prefix)) {
-        const suffix = numEmp.slice(prefix.length)
-        const n = parseInt(suffix, 10)
+      const code = String(u.numeroEmpleado || u.numero_empleado || '').trim()
+      const match = code.match(pattern)
+      if (match && match[1]) {
+        const n = parseInt(match[1], 10)
         if (!isNaN(n) && n > maxNum) maxNum = n
       }
     }
@@ -349,7 +351,7 @@
       nombre: '',
       apellidos: '',
       correo: '',
-      numeroEmpleado: getNextEmployeeNumber(),
+      numeroEmpleado: getNextUserCode(),
       rol: 3,
       password: '',
     }
@@ -406,7 +408,6 @@
         apellidos: userForm.value.apellidos,
         email: userForm.value.correo,
         rol: userForm.value.rol,
-        numero_empleado: userForm.value.numeroEmpleado || null,
       }
       if (nuevaPassword) {
         payload.password = nuevaPassword
@@ -424,7 +425,6 @@
         email: userForm.value.correo,
         password: userForm.value.password,
         rol: userForm.value.rol,
-        numero_empleado: userForm.value.numeroEmpleado || null,
       }
       if (transferAuth) {
         payload.confirmar_cambio_admin = transferAuth.confirmar_cambio_admin
@@ -447,7 +447,14 @@
         return
       }
     } else {
-      toast.success(isEditing.value ? 'Usuario actualizado' : 'Usuario creado correctamente')
+      const codigoAsignado = respData?.numero_empleado
+      toast.success(
+        isEditing.value
+          ? 'Usuario actualizado'
+          : codigoAsignado
+            ? `Usuario creado · Usuario de acceso: ${codigoAsignado}`
+            : 'Usuario creado correctamente'
+      )
     }
 
     await loadUsers()
@@ -1339,7 +1346,7 @@
                 <div class="user-meta mt-1">
                   <span class="user-badge">{{ getRoleText(user.rol) }}</span>
                   <span class="text-xs text-slate-500 block mt-1"
-                    >ID: {{ user.numeroEmpleado }}</span
+                    >Usuario: {{ user.numeroEmpleado }}</span
                   >
                   <div class="text-sm text-slate-600 mt-2 flex items-center gap-1">
                     <Mail :size="12" class="text-slate-400" />
@@ -1533,13 +1540,21 @@
 
             <div class="grid grid-cols-2 gap-4 mb-4">
               <div class="form-group mb-0">
-                <label>Número de Empleado</label>
+                <label>Usuario</label>
                 <input
                   type="text"
-                  v-model="userForm.numeroEmpleado"
-                  class="editable-input"
-                  placeholder="EMP-1001"
+                  :value="isEditing ? userForm.numeroEmpleado : `${userForm.numeroEmpleado} (automático)`"
+                  class="readonly-input"
+                  readonly
+                  disabled
                 />
+                <p class="text-xs text-slate-500 mt-1">
+                  {{
+                    isEditing
+                      ? 'Asignado automáticamente para iniciar sesión (no editable).'
+                      : 'Se asigna automáticamente al guardar (ej. 11001) para iniciar sesión.'
+                  }}
+                </p>
               </div>
               <div class="form-group mb-0">
                 <label>Rol</label>

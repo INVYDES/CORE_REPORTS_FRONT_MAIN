@@ -19,11 +19,11 @@
     }
   })
   const adminTecnico = ref({ nombre: '', apellidos: '', correo: '', password: '' })
-  const tecnicos = ref([{ nombre: '', apellidos: '', correo: '', numeroEmpleado: '' }])
-  const created = ref<{ email: string; password: string; rol: string }[]>([])
+  const tecnicos = ref([{ nombre: '', apellidos: '', correo: '' }])
+  const created = ref<{ usuario?: string; email: string; password: string; rol: string }[]>([])
   const finished = ref(false)
   const addTecnico = () => {
-    tecnicos.value.push({ nombre: '', apellidos: '', correo: '', numeroEmpleado: '' })
+    tecnicos.value.push({ nombre: '', apellidos: '', correo: '' })
   }
   const removeTecnico = (index: number) => {
     if (tecnicos.value.length > 1) tecnicos.value.splice(index, 1)
@@ -51,34 +51,36 @@
       return
     }
     try {
-      await client.post('/usuarios', {
+      const adminRes = await client.post('/usuarios', {
         nombre: adminTecnico.value.nombre,
         apellidos: adminTecnico.value.apellidos,
         email: adminTecnico.value.correo,
         password: adminTecnico.value.password,
         rol: 1,
-        numero_empleado: 'ADM-001',
       })
       created.value.push({
+        usuario: adminRes.data?.numero_empleado || '',
         email: adminTecnico.value.correo,
         password: adminTecnico.value.password,
-        rol: 'Administrador Técnico',
+        rol: 'Coordinador (Admin)',
       })
       for (let i = 0; i < pendientes.length; i++) {
         const tech = pendientes[i]
         if (!tech) continue
         const password = generarPassword()
-        await client.post('/usuarios', {
+        const techRes = await client.post('/usuarios', {
           nombre: tech.nombre,
           apellidos: tech.apellidos || '',
           email: tech.correo,
           password,
           rol: 3,
-          numero_empleado:
-            tech.numeroEmpleado ||
-            `EMP-${(authStore.currentUser as any)?.dependencia_id || 1}${String(i + 1).padStart(3, '0')}`,
         })
-        created.value.push({ email: tech.correo, password, rol: 'Técnico' })
+        created.value.push({
+          usuario: techRes.data?.numero_empleado || '',
+          email: tech.correo,
+          password,
+          rol: 'Técnico',
+        })
       }
       toast.success('¡Configuración completada!')
       finished.value = true
@@ -164,7 +166,6 @@
               <input type="text" v-model="tech.nombre" placeholder="Nombre" />
               <input type="text" v-model="tech.apellidos" placeholder="Apellidos" />
               <input type="email" v-model="tech.correo" placeholder="Correo" />
-              <input type="text" v-model="tech.numeroEmpleado" placeholder="No. Empleado" />
             </div>
             <button
               class="btn-remove"

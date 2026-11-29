@@ -840,7 +840,7 @@
             <!-- Text: Up to 4 executors-->
             <span class="text-muted small">
               Hasta 4 ejecutores en total. (Actual: {{ formData.ejecutoresIds.length }}) — Formato:
-              Nombre + No. Empleado (ej. EMP-004) + Cargo
+              Nombre + Usuario (ej. 11001) + Cargo
             </span>
           </div>
         </div>

@@ -399,7 +399,12 @@
       }
 
       if (!data.requiere_pago) {
-        toast.success('Cuenta creada con el plan Gratis. ¡Bienvenido!')
+        const usuarioCodigo = data.user?.numero_empleado
+        toast.success(
+          usuarioCodigo
+            ? `Cuenta creada con el plan Gratis. Tu usuario de acceso es: ${usuarioCodigo}`
+            : 'Cuenta creada con el plan Gratis. ¡Bienvenido!'
+        )
         irAlPanel()
         return
       }

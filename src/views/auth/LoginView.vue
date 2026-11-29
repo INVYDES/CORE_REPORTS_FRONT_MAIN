@@ -210,11 +210,11 @@
         <!------------ Formulario ------------>
         <form v-if="step === 'credentials'" @submit.prevent="handleLogin">
           <div class="form-group">
-            <label>Correo electrónico o ID de Empleado</label>
+            <label>Correo electrónico o Usuario</label>
             <input
               v-model="email"
               type="text"
-              placeholder="correo@ejemplo.com o EMP-1001"
+              placeholder="correo@ejemplo.com o 11001"
               autocomplete="username"
               required
             />
