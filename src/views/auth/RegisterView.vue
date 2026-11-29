@@ -778,6 +778,11 @@
       box-sizing: border-box;
       transition: all 0.2s;
       background-color: #fff;
+      color: $text-dark;
+
+      &::placeholder {
+        color: #9ca3af;
+      }
 
       &:focus {
         border-color: $dark-blue;
