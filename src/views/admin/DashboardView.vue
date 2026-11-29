@@ -231,7 +231,7 @@
             </div>
             <div class="card-footer">
               <button
-                v-if="currentUser.rol === 1"
+                v-if="currentUser.rol === 1 || currentUser.rol === 2"
                 class="text-blue-600 font-medium text-sm hover:underline"
                 @click="navigateTo('tickets')"
               >
@@ -275,7 +275,7 @@
             </div>
             <div class="card-footer">
               <button
-                v-if="currentUser.rol === 1"
+                v-if="currentUser.rol === 1 || currentUser.rol === 2"
                 class="text-blue-600 font-medium text-sm hover:underline"
                 @click="navigateTo('schedule-list')"
               >
@@ -320,7 +320,7 @@
             </div>
             <div class="card-footer">
               <button
-                v-if="currentUser.rol === 1"
+                v-if="currentUser.rol === 1 || currentUser.rol === 2"
                 class="text-blue-600 font-medium text-sm hover:underline"
                 @click="navigateTo('reports')"
               >

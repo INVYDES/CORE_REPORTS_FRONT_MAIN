@@ -160,7 +160,7 @@ const router = createRouter({
           path: 'history',
           name: 'history',
           component: () => import('../views/admin/HistoryView.vue'),
-          meta: { allowedRoles: [1, 3] },
+          meta: { allowedRoles: [1, 2, 3] },
         },
 
         {
@@ -181,7 +181,7 @@ const router = createRouter({
           path: 'reports/list',
           name: 'reports',
           component: () => import('../views/admin/reports/ReportListView.vue'),
-          meta: { allowedRoles: [1, 3] },
+          meta: { allowedRoles: [1, 2, 3] },
         },
 
         {

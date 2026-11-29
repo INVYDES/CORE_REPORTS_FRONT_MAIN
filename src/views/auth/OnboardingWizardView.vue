@@ -14,7 +14,8 @@
   const showPassword = ref(false)
 
   onMounted(() => {
-    if (!currentUser.value || (currentUser.value as any).rol !== 2) {
+    const rol = Number((currentUser.value as any)?.rol)
+    if (!currentUser.value || (rol !== 1 && rol !== 2)) {
       router.push({ name: 'dashboard' })
     }
   })

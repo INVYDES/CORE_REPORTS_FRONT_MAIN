@@ -81,21 +81,21 @@
         label: 'Vista general',
         path: 'dashboard',
         icon: LayoutDashboard,
-        roles: [1, 2, 3], // Admin Tec, Admin Com, Tech
+        roles: [1, 2, 3], // Coordinador (Admin) y Técnico
       },
 
       {
         label: 'Historial',
         path: 'history',
         icon: CalendarDays,
-        roles: [1, 3], // Solo Tech Admin y Tech
+        roles: [1, 2, 3], // Coordinador (Admin) y Técnico
       },
 
       {
         label: 'Reportes',
         path: 'reports', // We will update this when you split the views!
         icon: FileText,
-        roles: [1, 3],
+        roles: [1, 2, 3],
       },
       {
         label: 'Nuevo Reporte',
@@ -108,7 +108,7 @@
         label: 'Tickets',
         path: 'tickets',
         icon: Ticket,
-        roles: [1, 3],
+        roles: [1, 2, 3],
       },
 
       {
@@ -123,14 +123,14 @@
         label: 'Servicios Programados',
         path: 'schedule-list',
         icon: CalendarClock,
-        roles: [1, 3],
+        roles: [1, 2, 3],
       },
 
       {
         label: 'Programar Nuevo Servicio',
         path: 'schedule-manager',
         icon: CalendarPlus,
-        roles: [1],
+        roles: [1, 2],
       },
 
       {

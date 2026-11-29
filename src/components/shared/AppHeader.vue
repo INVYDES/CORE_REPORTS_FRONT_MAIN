@@ -78,9 +78,8 @@
   })
 
   const roleLabel = computed(() => {
-    if (currentUser.value?.rol === 0) return 'Default'
-    else if (currentUser.value?.rol === 1) return 'Administrador Técnico'
-    else if (currentUser.value?.rol === 2) return 'Administrador Comercial'
+    if (currentUser.value?.rol === 0) return 'Cliente'
+    else if (currentUser.value?.rol === 1 || currentUser.value?.rol === 2) return 'Coordinador (Admin)'
     else if (currentUser.value?.rol === 3) return 'Técnico'
     else if (currentUser.value?.rol === 4) return 'Super Admin'
     else return 'Desconocido'
