@@ -136,6 +136,12 @@
       idDependencia: raw.dependencia_id,
       idSubdependencia: raw.area_id ?? undefined,
       creadoPor: raw.creado_por,
+      creadorNombre: raw.creador
+        ? `${raw.creador.nombre || ''} ${raw.creador.apellidos || ''}`.trim()
+        : '',
+      responsableNombre: raw.responsable
+        ? `${raw.responsable.nombre || ''} ${raw.responsable.apellidos || ''}`.trim()
+        : '',
       tipoReporte: tipoLabel(raw.tipo),
       origenDatosId: raw.ticket_id ?? raw.servicio_id ?? null,
       originFolio: origen?.folio || '',
@@ -229,8 +235,19 @@
 
   const getUserName = (id: number | null) => {
     if (!id) return 'Sin Asignar'
-    const user = users.value.find((u: any) => u.id === id)
-    return user ? `${user.nombre} ${user.apellidos}`.trim() : 'Usuario Desconocido'
+    const user = users.value.find((u: any) => Number(u.id) === Number(id))
+    if (user) return `${user.nombre || ''} ${user.apellidos || ''}`.trim()
+    const ej = (report.value?.ejecutores || []).find(
+      (e: any) => Number(e.id) === Number(id) && e.nombre
+    )
+    if (ej?.nombre) return ej.nombre
+    if (Number(id) === Number(report.value?.creadoPor) && report.value?.creadorNombre) {
+      return report.value.creadorNombre
+    }
+    if (Number(id) === Number(report.value?.responsableId) && report.value?.responsableNombre) {
+      return report.value.responsableNombre
+    }
+    return 'Técnico archivado'
   }
 
   const getEjecutoresNames = (ids: number[]) => {

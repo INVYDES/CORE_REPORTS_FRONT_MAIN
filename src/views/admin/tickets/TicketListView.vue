@@ -89,8 +89,9 @@
         return
       if (t.usuarioAsignadoId && t.atendio) {
         const id = String(t.usuarioAsignadoId)
+        if (t.asignadoRol === 1 || t.asignadoRol === 2 || t.asignadoRol === 4) return
         if (!adminIds.has(id) && !map.has(id)) {
-          map.set(id, t.atendio)
+          map.set(id, t.asignadoArchivado ? `${t.atendio} (Archivado)` : t.atendio)
         }
       }
     })
@@ -132,6 +133,8 @@
           atendio: x.asignado
             ? `${x.asignado.nombre || ''} ${x.asignado.apellidos || ''}`.trim()
             : '',
+          asignadoRol: x.asignado?.rol !== undefined ? Number(x.asignado.rol) : null,
+          asignadoArchivado: Boolean(x.asignado?.deleted_at),
         }))
       }
     } catch (e: any) {

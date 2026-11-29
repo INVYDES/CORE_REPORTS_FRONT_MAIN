@@ -739,6 +739,23 @@
           }
         })
 
+        const archivedNames = new Map<number, string>()
+        rList.forEach((r: any) => {
+          const pushUser = (u: any) => {
+            if (!u || !u.id) return
+            const name = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
+            if (name) {
+              archivedNames.set(Number(u.id), u.deleted_at ? `${name} (Archivado)` : name)
+            }
+          }
+          pushUser(r.creador)
+          pushUser(r.responsable)
+          if (Array.isArray(r.ejecutores)) {
+            r.ejecutores.forEach((e: any) => pushUser(e?.usuario))
+          }
+        })
+        knownTechNames.value = archivedNames
+
         realReports.value = rList.map((r: any) => {
           const execIds = Array.isArray(r.ejecutores)
             ? r.ejecutores.map((e: any) => Number(e.usuario_id ?? e)).filter(Boolean)
@@ -881,6 +898,7 @@
   )
 
   const realTechs = ref<any[]>([])
+  const knownTechNames = ref<Map<number, string>>(new Map())
   onMounted(async () => {
     try {
       const res = await client.get('/tecnicos').then(r => r.data)
@@ -1304,7 +1322,7 @@
     const data: { name: string; hours: number }[] = []
     technicianHoursMap.value.forEach((val: number, id: number) => {
       const real = realTechs.value.find((u: any) => u.id === id)
-      const name = real ? real.nombre : `Usuario ${id}`
+      const name = real ? real.nombre : knownTechNames.value.get(id) || `Técnico archivado #${id}`
       data.push({ name, hours: Number(val.toFixed(1)) })
     })
     return data.sort((a, b) => b.hours - a.hours) // Sort descending

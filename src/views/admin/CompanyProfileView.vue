@@ -508,14 +508,22 @@
   }
 
   const removeUser = async (idUsuario: number) => {
-    if (!confirm('¿Eliminar este usuario? Esta acción no se puede deshacer.')) return
+    if (
+      !confirm(
+        '¿Archivar este usuario? Ya no aparecerá en Mi Perfil ni podrá ser asignado, su cupo de técnico quedará libre y sus reportes históricos conservarán su nombre.'
+      )
+    )
+      return
     try {
-      await client.delete(`/usuarios/${idUsuario}`)
-      toast.success('Usuario eliminado')
+      const res = await client.delete(`/usuarios/${idUsuario}`)
+      toast.success(
+        res.data?.message ||
+          'Usuario archivado. Su cupo quedó libre y sus reportes conservan su nombre.'
+      )
       isUserModalOpen.value = false
       await loadUsers()
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'No se pudo eliminar el usuario')
+      toast.error(e?.response?.data?.message || 'No se pudo archivar el usuario')
     }
   }
 

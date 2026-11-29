@@ -218,6 +218,9 @@
           id: tid,
           folio: t.folio,
           worker:
+            (t.asignado
+              ? `${t.asignado.nombre || ''} ${t.asignado.apellidos || ''}`.trim()
+              : '') ||
             t.atendio ||
             (t.usuario_asignado_id ? findUserName(t.usuario_asignado_id) : t.solicitante || ''),
           description: t.asunto || t.descripcion || 'Sin asunto',
@@ -257,7 +260,12 @@
         return {
           id: sid,
           folio: s.folio,
-          worker: s.asignadoA || findUserName(s.usuario_asignado_id),
+          worker:
+            (s.asignado
+              ? `${s.asignado.nombre || ''} ${s.asignado.apellidos || ''}`.trim()
+              : '') ||
+            s.asignadoA ||
+            findUserName(s.usuario_asignado_id),
           description: s.asunto || s.descripcion || 'Servicio programado',
           status: effectiveStatus,
           type: 'Servicio' as const,
@@ -285,12 +293,16 @@
         return true
       })
       .map(r => {
+        const creadorObj = r.creador || r.responsable || r.ejecutores?.[0]?.usuario || null
+        const creadorFromApi = creadorObj
+          ? `${creadorObj.nombre || ''} ${creadorObj.apellidos || ''}`.trim()
+          : ''
         const creator = rawUsers.value.find(
           (u: any) => Number(u.id ?? u.idUsuario) === Number(r.creado_por ?? r.creadoPor)
         )
-        const workerName = creator
-          ? `${creator.nombre} ${creator.apellidos || ''}`.trim()
-          : 'Usuario Desconocido'
+        const workerName =
+          creadorFromApi ||
+          (creator ? `${creator.nombre} ${creator.apellidos || ''}`.trim() : 'Técnico archivado')
         const rawDate =
           r.fecha_inicio || r.fechaElaboracion
             ? stripUtcSuffix(String(r.fecha_inicio || r.fechaElaboracion))

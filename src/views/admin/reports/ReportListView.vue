@@ -61,7 +61,7 @@
           r.folio || '',
           r.tipoReporte || '',
           `${orig.folio} ${orig.asunto}`.trim(),
-          getUserName(r.creadoPor),
+          getUserName(r.creadoPor, r.creadorNombre),
           r.fechaElaboracion || '',
           r.estatusReporte || '',
           r.desarrolloActividades || '',
@@ -119,10 +119,12 @@
     )[code] || code
   const fmtShort = (iso?: string | null) => formatLocalDateShort(iso)
 
-  const getUserName = (id: number | null | undefined) => {
-    if (!id) return 'Sin Asignar'
-    const u = users.value.find((x: any) => x.id === id)
-    return u ? `${u.nombre} ${u.apellidos}`.trim() : 'Usuario Desconocido'
+  const getUserName = (id: number | null | undefined, fallbackName?: string | null) => {
+    if (!id && !fallbackName) return 'Sin Asignar'
+    const u = id ? users.value.find((x: any) => Number(x.id) === Number(id)) : null
+    if (u) return `${u.nombre || ''} ${u.apellidos || ''}`.trim()
+    if (fallbackName && fallbackName.trim()) return fallbackName.trim()
+    return 'Técnico archivado'
   }
 
   // Get the Title/Folio of the parent Ticket or Service (resuelto en el fetch con datos reales)
@@ -165,11 +167,18 @@
       const list = res.data || res || []
       reports.value = (Array.isArray(list) ? list : []).map((x: any) => {
         const origen = x.ticket || x.servicio || null
+        const creadorObj = x.creador || x.responsable || x.ejecutores?.[0]?.usuario || null
+        const creadorNombre = creadorObj
+          ? `${creadorObj.nombre || ''} ${creadorObj.apellidos || ''}`.trim()
+          : ''
         return {
           idReporte: x.id,
           folio: x.folio,
           idDependencia: x.dependencia_id,
           creadoPor: x.creado_por,
+          creadorNombre,
+          creadorRol: creadorObj?.rol !== undefined ? Number(creadorObj.rol) : null,
+          creadorArchivado: Boolean(creadorObj?.deleted_at),
           responsableId: x.responsable_id ?? null,
           tipoReporte: tipoLabel(x.tipo),
           origenDatosId: x.ticket_id ?? x.servicio_id ?? null,
@@ -216,7 +225,7 @@
   })
   watch(areaId, loadReports)
 
-  // Lista de técnicos disponibles para filtrar (excluye administradores)
+  // Lista de técnicos disponibles para filtrar (activos + archivados con nombre real; excluye admins y desconocidos)
   const availableUsers = computed(() => {
     const map = new Map<number, string>()
     const adminIds = new Set<number>()
@@ -230,12 +239,15 @@
       }
       if (rol !== 3) return
       const name = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
-      map.set(id, name || `Usuario #${id}`)
+      if (name) map.set(id, name)
     })
     reports.value.forEach((r: any) => {
       const id = Number(r.creadoPor)
-      if (id && !adminIds.has(id) && !map.has(id)) {
-        map.set(id, getUserName(id))
+      if (!id || adminIds.has(id) || map.has(id)) return
+      if (r.creadorRol === 1 || r.creadorRol === 2 || r.creadorRol === 4) return
+      const realName = String(r.creadorNombre || '').trim()
+      if (realName) {
+        map.set(id, r.creadorArchivado ? `${realName} (Archivado)` : realName)
       }
     })
     return Array.from(map.entries())
@@ -446,7 +458,9 @@
 
         <!-- Creado por col-->
         <div class="col-user">
-          <span class="text-sm text-slate-900">{{ getUserName(report.creadoPor) }}</span>
+          <span class="text-sm text-slate-900">{{
+            getUserName(report.creadoPor, report.creadorNombre)
+          }}</span>
         </div>
 
         <!-- Col Status-->

@@ -221,8 +221,14 @@
 
   const getUserName = (id: number | null) => {
     if (!id) return 'Sin Asignar'
-    const t = allUsers.value.find((u: any) => u.id === id) || technicians.value.find((u: any) => u.id === id)
-    return t ? `${t.nombre} ${t.apellidos}`.trim() : 'Usuario Desconocido'
+    const t =
+      allUsers.value.find((u: any) => Number(u.id) === Number(id)) ||
+      technicians.value.find((u: any) => Number(u.id) === Number(id))
+    if (t) return `${t.nombre || ''} ${t.apellidos || ''}`.trim()
+    if (Number(id) === Number(service.value?.usuarioAsignadoId) && service.value?.asignadoA) {
+      return service.value.asignadoA
+    }
+    return 'Técnico archivado'
   }
 
   const formatDate = (dateString: string) => {
