@@ -33,6 +33,12 @@
     isSidebarOpen.value = false
   }
 
+  const handleOpenReportModal = () => {
+    if (currentUser.value?.rol === 3) {
+      showReportModal.value = true
+    }
+  }
+
   const onSidebarTicketCreated = () => {
     showTicketModal.value = false
     window.dispatchEvent(new CustomEvent('core-reports:ticket-created'))
@@ -47,7 +53,7 @@
     <AppSidebar
       :is-open="isSidebarOpen"
       @close="closeSidebar"
-      @openReportModal="showReportModal = true"
+      @openReportModal="handleOpenReportModal"
       @openTicketModal="showTicketModal = true"
     />
 

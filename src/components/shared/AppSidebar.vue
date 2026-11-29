@@ -107,9 +107,9 @@
       },
       {
         label: 'Nuevo Reporte',
-        path: 'reports-new', // We will update this when you split the views!
+        path: 'reports-new', // Solo técnicos pueden generar reportes
         icon: FilePlus2,
-        roles: [1, 3],
+        roles: [3],
       },
 
       {

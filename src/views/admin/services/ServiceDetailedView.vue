@@ -236,7 +236,7 @@
   })
 
   const goToCreateReport = () => {
-    if (!service.value || isServiceFinalized.value) return
+    if (!service.value || isServiceFinalized.value || currentUser.value?.rol !== 3) return
     router.push({
       name: 'reports-new',
       query: {
@@ -273,7 +273,7 @@
               ✏️ Editar Servicio
             </button>
             <button
-              v-if="!isServiceFinalized && (currentUser?.rol === 1 || currentUser?.rol === 3)"
+              v-if="!isServiceFinalized && currentUser?.rol === 3"
               @click="goToCreateReport"
               style="background: #2563eb; border: none; color: #ffffff; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);"
             >

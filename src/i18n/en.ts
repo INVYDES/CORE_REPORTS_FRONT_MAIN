@@ -217,22 +217,22 @@ export default {
         free: {
           name: 'Free',
           description: 'Free for life, to start operating.',
-          users: '2 users · 1 admin + 1 technician',
+          users: '1 admin + 2 technicians',
         },
         plan5: {
           name: '5 users',
           description: 'For small crews already working in order.',
-          users: '5 users · 1 admin + 4 technicians',
+          users: '1 admin + 5 technicians',
         },
         plan10: {
           name: '10 users',
           description: 'For growing teams across several areas.',
-          users: '10 users · 2 admins + 8 technicians',
+          users: '1 admin + 10 technicians',
         },
         plan30: {
           name: '30 users',
           description: 'For large operations with several fronts.',
-          users: '30 users · 5 admins + 25 technicians',
+          users: '1 admin + 30 technicians',
         },
         enterprise: {
           name: 'Enterprise',

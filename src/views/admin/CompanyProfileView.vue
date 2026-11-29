@@ -208,9 +208,9 @@
 
   const teamMembers = computed(() => localUsers.value)
 
-  // Cuenta todos los usuarios activos de la empresa (alineado con UsuarioController en backend)
+  // Cuenta solo los técnicos/usuarios operativos activos (el administrador no cuenta en el límite).
   const usedSeats = computed(() => {
-    return localUsers.value.filter(u => u.estado === 1).length
+    return localUsers.value.filter(u => u.estado === 1 && u.rol !== 1 && u.rol !== 2).length
   })
 
   const seatsPercentage = computed(() => {
@@ -382,12 +382,11 @@
     plan?.tipo === 'anual' && plan?.precio_anual ? Number(plan.precio_anual) : Number(plan?.precio || 0)
   const periodoDePlan = (plan: any) => (plan?.tipo === 'anual' ? 'año' : 'mes')
   const usuariosDePlan = (plan: any) => plan?.max_usuarios ?? plan?.limite_usuarios ?? null
-  // Reparto del plan: N administradores y el resto técnicos.
+  // Reparto del plan: 1 administrador (sin contar como técnico) + N técnicos.
   const repartoDePlan = (plan: any) => {
-    const total = Number(usuariosDePlan(plan) || 0)
-    const admins = Number(plan?.max_admins || 0)
-    if (!total || !admins) return null
-    const tecnicos = Math.max(total - admins, 0)
+    const tecnicos = Number(usuariosDePlan(plan) || 0)
+    const admins = Number(plan?.max_admins || 1)
+    if (!tecnicos) return null
     return `${admins} ${admins === 1 ? 'admin' : 'admins'} + ${tecnicos} ${tecnicos === 1 ? 'técnico' : 'técnicos'}`
   }
   const reportesDePlan = (plan: any) => {
@@ -974,8 +973,8 @@
               <p class="text-sm font-semibold text-slate-700">
                 Uso de Licencias (Seats):
                 <span class="font-normal text-slate-500"
-                  >Usuarios Asignados: {{ usedSeats }} de {{ company.limiteUsuarios }} (Plan
-                  {{ company.nivelUsuarios }})</span
+                  >Técnicos Asignados: {{ usedSeats }} de {{ company.limiteUsuarios }} (el admin no
+                  cuenta como técnico · Plan {{ company.nivelUsuarios }})</span
                 >
               </p>
               <span
@@ -1155,8 +1154,8 @@
                   </template>
                 </p>
                 <ul class="text-xs text-slate-600 mt-4 space-y-2 list-none p-0">
-                  <li v-if="usuariosDePlan(plan)">✓ Hasta {{ usuariosDePlan(plan) }} usuarios</li>
                   <li v-if="repartoDePlan(plan)">✓ {{ repartoDePlan(plan) }}</li>
+                  <li v-else-if="usuariosDePlan(plan)">✓ Hasta {{ usuariosDePlan(plan) }} técnicos</li>
                   <li v-if="reportesDePlan(plan)">✓ {{ reportesDePlan(plan) }}</li>
                   <li>✓ Soporte y respaldos incluidos</li>
                 </ul>

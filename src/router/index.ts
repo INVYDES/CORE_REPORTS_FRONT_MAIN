@@ -174,7 +174,7 @@ const router = createRouter({
           path: 'reports/new',
           name: 'reports-new',
           component: () => import('../views/admin/reports/ReportCreateView.vue'),
-          meta: { allowedRoles: [1, 3] },
+          meta: { allowedRoles: [3] },
         },
 
         {

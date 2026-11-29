@@ -217,22 +217,22 @@ export default {
         free: {
           name: 'Gratis',
           description: 'Sin costo de por vida, para empezar a operar.',
-          users: '2 usuarios · 1 admin + 1 técnico',
+          users: '1 admin + 2 técnicos',
         },
         plan5: {
           name: '5 usuarios',
           description: 'Para cuadrillas pequeñas que ya operan con orden.',
-          users: '5 usuarios · 1 admin + 4 técnicos',
+          users: '1 admin + 5 técnicos',
         },
         plan10: {
           name: '10 usuarios',
           description: 'Para equipos en crecimiento con varias áreas.',
-          users: '10 usuarios · 2 admins + 8 técnicos',
+          users: '1 admin + 10 técnicos',
         },
         plan30: {
           name: '30 usuarios',
           description: 'Para operaciones grandes con varios frentes.',
-          users: '30 usuarios · 5 admins + 25 técnicos',
+          users: '1 admin + 30 técnicos',
         },
         enterprise: {
           name: 'Enterprise',
