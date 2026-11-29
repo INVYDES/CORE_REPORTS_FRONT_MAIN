@@ -16,6 +16,7 @@
   import { getAllPages } from '../../../api/paginate'
   import { usePaginacion } from '../../../composables/usePaginacion'
   import ListPagination from '../../../components/shared/ListPagination.vue'
+  import { parseLocalDate, utcALocal } from '../../../utils/reportMeta'
   import { useToast } from 'vue-toastification'
 
   import type { Ticket } from '../../../data/mockTickets'
@@ -119,6 +120,7 @@
           prioridad: priorityLabel(x.prioridad),
           estatus: finalizedTicketIds.has(Number(x.id)) ? 'Resuelto' : statusLabel(x.estatus),
           fechaSolicitud: fmtShort(x.fecha_solicitud),
+          fechaSolicitudRaw: x.fecha_solicitud || utcALocal(x.created_at) || '',
           fechaAtencion: x.fecha_atencion ? fmtShort(x.fecha_atencion) : '',
           atendio: x.asignado
             ? `${x.asignado.nombre || ''} ${x.asignado.apellidos || ''}`.trim()
@@ -146,45 +148,76 @@
   const userFilter = ref('')
   const dateFilter = ref('')
 
-  // Filter by enterprise and search criteria
-  const filteredTickets = computed(() => {
-    return tickets.value.filter(ticket => {
-      const depId =
-        (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
-      if (
-        ticket.idDependencia !== undefined &&
-        depId !== undefined &&
-        ticket.idDependencia !== depId
-      ) {
-        return false
-      }
+  const ticketSortBucket = (ticket: any): number => {
+    const est = String(ticket.estatus || '').toLowerCase()
+    if (est === 'resuelto' || est === 'cerrado' || est === 'finalizado') return 2
+    const sinAsignar =
+      !ticket.usuarioAsignadoId && (!ticket.atendio || !String(ticket.atendio).trim())
+    if (sinAsignar) return 0
+    return 1
+  }
 
-      if (currentUser.value?.rol === 3) {
-        const uid = (currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario
-        if (Number((ticket as any).usuarioAsignadoId) !== Number(uid)) {
+  const ticketTimestamp = (ticket: any): number => {
+    return (
+      parseLocalDate(ticket.fechaSolicitudRaw || ticket.fechaSolicitud)?.getTime() ||
+      Number(ticket.id || 0)
+    )
+  }
+
+  // Filter by enterprise and search criteria, then order:
+  // 1) Sin asignar (más antiguos primero), 2) En proceso, 3) Finalizados/Resueltos
+  const filteredTickets = computed(() => {
+    return tickets.value
+      .filter(ticket => {
+        const depId =
+          (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
+        if (
+          ticket.idDependencia !== undefined &&
+          depId !== undefined &&
+          ticket.idDependencia !== depId
+        ) {
           return false
         }
-      }
 
-      const q = searchQuery.value.toLowerCase()
-      const matchesSearch =
-        searchQuery.value === '' ||
-        (ticket.folio || '').toLowerCase().includes(q) ||
-        (ticket.asunto || '').toLowerCase().includes(q) ||
-        (ticket.descripcion || '').toLowerCase().includes(q)
-      const matchesStatus = statusFilter.value === '' || ticket.estatus === statusFilter.value
-      const matchesPriority =
-        priorityFilter.value === '' || ticket.prioridad === priorityFilter.value
-      const matchesUser =
-        userFilter.value === '' ||
-        (userFilter.value === 'sin_asignar'
-          ? !(ticket as any).usuarioAsignadoId && !ticket.atendio
-          : String((ticket as any).usuarioAsignadoId) === String(userFilter.value))
-      const matchesDate =
-        dateFilter.value === '' || (ticket.fechaSolicitud || '').slice(0, 10) === dateFilter.value
+        if (currentUser.value?.rol === 3) {
+          const uid = (currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario
+          if (Number((ticket as any).usuarioAsignadoId) !== Number(uid)) {
+            return false
+          }
+        }
 
-      return matchesSearch && matchesStatus && matchesPriority && matchesUser && matchesDate
-    })
+        const q = searchQuery.value.toLowerCase()
+        const matchesSearch =
+          searchQuery.value === '' ||
+          (ticket.folio || '').toLowerCase().includes(q) ||
+          (ticket.asunto || '').toLowerCase().includes(q) ||
+          (ticket.descripcion || '').toLowerCase().includes(q)
+        const matchesStatus = statusFilter.value === '' || ticket.estatus === statusFilter.value
+        const matchesPriority =
+          priorityFilter.value === '' || ticket.prioridad === priorityFilter.value
+        const matchesUser =
+          userFilter.value === '' ||
+          (userFilter.value === 'sin_asignar'
+            ? !(ticket as any).usuarioAsignadoId && !ticket.atendio
+            : String((ticket as any).usuarioAsignadoId) === String(userFilter.value))
+        const matchesDate =
+          dateFilter.value === '' || (ticket.fechaSolicitud || '').slice(0, 10) === dateFilter.value
+
+        return matchesSearch && matchesStatus && matchesPriority && matchesUser && matchesDate
+      })
+      .sort((a: any, b: any) => {
+        const ba = ticketSortBucket(a)
+        const bb = ticketSortBucket(b)
+        if (ba !== bb) return ba - bb
+        const da = ticketTimestamp(a)
+        const db = ticketTimestamp(b)
+        // Sin asignar: los más antiguos primero (los más atrasados arriba)
+        if (ba === 0) {
+          return da !== db ? da - db : Number(a.id || 0) - Number(b.id || 0)
+        }
+        // En proceso y Finalizados: más recientes primero
+        return db !== da ? db - da : Number(b.id || 0) - Number(a.id || 0)
+      })
   })
 
   // ACtive filters
@@ -245,6 +278,11 @@
 
   // Status coloring
   const getStatusInfo = (ticket: Ticket) => {
+    if (ticket.estatus === 'Cerrado')
+      return { text: 'Cerrado', pillClass: 'cerrado', borderClass: 'border-gris' }
+    if (ticket.estatus === 'Resuelto')
+      return { text: 'Resuelto', pillClass: 'resuelto', borderClass: 'border-azul' }
+
     if (!ticket.atendio || ticket.atendio === '') {
       return { text: 'Sin Asignar', pillClass: 'sin-asignar', borderClass: 'border-rojo' }
     }
@@ -253,10 +291,6 @@
       return { text: 'Abierto', pillClass: 'abierto', borderClass: 'border-rojo' }
     if (ticket.estatus === 'En Proceso')
       return { text: 'En Proceso', pillClass: 'en-proceso', borderClass: 'border-verde' }
-    if (ticket.estatus === 'Cerrado')
-      return { text: 'Cerrado', pillClass: 'cerrado', borderClass: 'border-gris' }
-    if (ticket.estatus === 'Resuelto')
-      return { text: 'Resuelto', pillClass: 'resuelto', borderClass: 'border-azul' }
 
     return { text: ticket.estatus, pillClass: '', borderClass: 'border-gris' }
   }

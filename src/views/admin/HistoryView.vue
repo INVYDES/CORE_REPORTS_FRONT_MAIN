@@ -154,17 +154,15 @@
     return u ? `${u.nombre} ${u.apellidos || ''}`.trim() : 'Sin asignar'
   }
 
-  // Filtro de usuario para Admins (#11): por defecto "Mis actividades" para no revolver
-  // los reportes/tickets de los técnicos con los del administrador.
-  const workerFilter = ref<string>('mine')
+  // Filtro de usuario para Admins: por defecto toda la empresa o un usuario específico.
+  const workerFilter = ref<string>('all')
 
   const targetUserId = computed<number | null>(() => {
     const uid = Number((currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario)
     if (currentUser.value?.rol === 3) return uid
-    if (workerFilter.value === 'mine') return uid
-    if (workerFilter.value === 'all') return null
+    if (workerFilter.value === 'all' || !workerFilter.value) return null
     const parsed = Number(workerFilter.value)
-    return isNaN(parsed) ? uid : parsed
+    return isNaN(parsed) ? null : parsed
   })
 
   const humanStatusLabel = (raw?: string | null) => {
@@ -397,7 +395,6 @@
           class="btn-today"
           style="padding-right: 1.5rem; font-weight: 600"
         >
-          <option value="mine">Mis actividades (Solo lo mío)</option>
           <option value="all">Toda la empresa (Todos)</option>
           <option
             v-for="u in rawUsers"

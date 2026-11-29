@@ -170,13 +170,16 @@
           folio: x.folio,
           idDependencia: x.dependencia_id,
           creadoPor: x.creado_por,
+          responsableId: x.responsable_id ?? null,
           tipoReporte: tipoLabel(x.tipo),
           origenDatosId: x.ticket_id ?? x.servicio_id ?? null,
           originFolio: origen?.folio || '',
           originAsunto: origen?.asunto || '',
           fechaRaw: String(x.fecha_inicio || utcALocal(x.created_at)).slice(0, 10),
+          fechaInicioRaw: x.fecha_inicio || utcALocal(x.created_at) || '',
           fechaElaboracion: fmtShort(x.fecha_inicio),
           desarrolloActividades: unpackReportDesarrollo(x.desarrollo || '').text,
+          estatusRaw: String(x.estatus || '').toLowerCase(),
           estatusReporte: estatusLabel(x.estatus),
           ejecutoresIds: (x.ejecutores || []).map((e: any) => Number(e.usuario_id)),
         }
@@ -234,7 +237,27 @@
       .sort((a, b) => a.nombre.localeCompare(b.nombre))
   })
 
-  // Filter Engine
+  const reportSortBucket = (r: any): number => {
+    const est = String(r.estatusRaw || r.estatusReporte || '').toLowerCase()
+    if (est.includes('finalizado') || est.includes('cerrado') || est.includes('descartado')) {
+      return 2
+    }
+    const sinAsignar =
+      !r.creadoPor &&
+      !r.responsableId &&
+      (!Array.isArray(r.ejecutoresIds) || r.ejecutoresIds.length === 0)
+    if (sinAsignar) return 0
+    return 1
+  }
+
+  const reportTimestamp = (r: any): number => {
+    return (
+      parseLocalDate(r.fechaInicioRaw || r.fechaElaboracion || r.fechaRaw)?.getTime() ||
+      Number(r.idReporte || 0)
+    )
+  }
+
+  // Filter Engine (ordenado: 1) Sin asignar más antiguos primero, 2) En proceso, 3) Finalizados)
   const filteredReports = computed(() => {
     const depId =
       (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
@@ -284,9 +307,17 @@
           )
         })
         .sort((a: any, b: any) => {
-          const da = parseLocalDate(a.fechaElaboracion)?.getTime() || 0
-          const db = parseLocalDate(b.fechaElaboracion)?.getTime() || 0
-          return db - da
+          const ba = reportSortBucket(a)
+          const bb = reportSortBucket(b)
+          if (ba !== bb) return ba - bb
+          const da = reportTimestamp(a)
+          const db = reportTimestamp(b)
+          // Sin asignar: los más antiguos primero (los más atrasados arriba)
+          if (ba === 0) {
+            return da !== db ? da - db : Number(a.idReporte || 0) - Number(b.idReporte || 0)
+          }
+          // En proceso y Finalizados: más recientes primero
+          return db !== da ? db - da : Number(b.idReporte || 0) - Number(a.idReporte || 0)
         })
     )
   })
