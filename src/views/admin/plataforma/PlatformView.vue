@@ -14,6 +14,7 @@
     RefreshCw,
     Search,
     ShieldCheck,
+    Sparkles,
     Trash2,
     Users,
     X,
@@ -26,6 +27,8 @@
   const meta = ref<any>({ current_page: 1, last_page: 1, total: 0 })
   const loading = ref(false)
   const saving = ref(false)
+  const iaUpdatingId = ref<number | null>(null)
+  const iaBulkLoading = ref(false)
   const search = ref('')
   const estado = ref('')
   const editing = ref<any>(null)
@@ -125,6 +128,43 @@
     }
   }
 
+  const alternarIa = async (dep: any) => {
+    if (iaUpdatingId.value !== null) return
+    const activar = !dep.ia_activa
+    iaUpdatingId.value = dep.id
+    try {
+      const { data } = await client.patch(`/plataforma/dependencias/${dep.id}/ia`, {
+        ia_activa: activar,
+      })
+      toast.success(data?.message || (activar ? 'Módulo IA habilitado' : 'Módulo IA deshabilitado'))
+      await refresh()
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'No se pudo cambiar el estado del módulo IA')
+    } finally {
+      iaUpdatingId.value = null
+    }
+  }
+
+  const cambiarIaTodos = async (activar: boolean) => {
+    if (iaBulkLoading.value) return
+    const msg = activar
+      ? '¿Deseas habilitar el módulo de Inteligencia Operativa IA para TODAS las cuentas activas?'
+      : '¿Deseas deshabilitar el módulo IA en TODAS las cuentas?'
+    if (!confirm(msg)) return
+    iaBulkLoading.value = true
+    try {
+      const { data } = await client.post('/plataforma/ia/habilitar-todos', { activar })
+      toast.success(
+        data?.message || (activar ? 'IA habilitada para todos' : 'IA deshabilitada en todos')
+      )
+      await refresh()
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'No se pudo actualizar el módulo IA en bloque')
+    } finally {
+      iaBulkLoading.value = false
+    }
+  }
+
   const eliminar = async (dep: any) => {
     if (!confirm(`¿Eliminar a ${dep.nombre}? Se desactivarán sus usuarios y ya no podrá acceder.`))
       return
@@ -220,6 +260,36 @@
         <span class="total">{{ meta.total }} clientes</span>
       </div>
 
+      <div class="ia-pilot-bar">
+        <div class="ia-pilot-info">
+          <Sparkles :size="18" class="ia-pilot-icon" />
+          <div>
+            <strong>Módulo IA (Piloto 90 días / Producción)</strong>
+            <small>
+              {{ resumen?.ia_activas ?? 0 }} de {{ resumen?.total_dependencias ?? 0 }} cuentas con IA activa.
+              Activa cuentas individuales para piloto o habilita producción global.
+            </small>
+          </div>
+        </div>
+        <div class="ia-pilot-actions">
+          <button
+            class="btn-ia-all"
+            :disabled="iaBulkLoading || cargando"
+            @click="cambiarIaTodos(true)"
+          >
+            <Sparkles :size="15" />
+            {{ iaBulkLoading ? 'Aplicando…' : 'Habilitar IA para todos' }}
+          </button>
+          <button
+            class="btn-secondary btn-sm"
+            :disabled="iaBulkLoading || cargando"
+            @click="cambiarIaTodos(false)"
+          >
+            Deshabilitar en todos
+          </button>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table>
           <thead>
@@ -230,6 +300,7 @@
               <th>Vencimiento</th>
               <th>Usuarios</th>
               <th>Estado</th>
+              <th>Módulo IA</th>
               <th class="right">Acciones</th>
             </tr>
           </thead>
@@ -261,6 +332,25 @@
                 </span>
               </td>
               <td>
+                <button
+                  type="button"
+                  class="ia-toggle-pill"
+                  :class="dep.ia_activa ? 'ia-on' : 'ia-off'"
+                  :disabled="iaUpdatingId === dep.id"
+                  :title="
+                    dep.ia_activa && dep.ia_piloto_fin
+                      ? `IA activa (piloto hasta ${dep.ia_piloto_fin}). Clic para desactivar.`
+                      : dep.ia_activa
+                        ? 'IA activa. Clic para desactivar.'
+                        : 'IA inactiva. Clic para habilitar piloto de 90 días.'
+                  "
+                  @click="alternarIa(dep)"
+                >
+                  <Sparkles :size="12" />
+                  <span>{{ iaUpdatingId === dep.id ? '...' : dep.ia_activa ? 'Activa' : 'Inactiva' }}</span>
+                </button>
+              </td>
+              <td>
                 <div class="actions">
                   <button title="Editar licencia" @click="abrirEdicion(dep)">
                     <Pencil :size="16" />
@@ -278,7 +368,7 @@
               </td>
             </tr>
             <tr v-if="!cargando && dependencias.length === 0">
-              <td colspan="7" class="empty">No hay clientes que coincidan con el filtro.</td>
+              <td colspan="8" class="empty">No hay clientes que coincidan con el filtro.</td>
             </tr>
           </tbody>
         </table>
@@ -581,6 +671,116 @@
   .badge-on { background: #dcfce7; color: #15803d; }
   .badge-warn { background: #fef3c7; color: #b45309; }
   .badge-off { background: #e2e8f0; color: #475569; }
+
+  .ia-pilot-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.85rem 1rem;
+    background: linear-gradient(90deg, #f5f3ff 0%, #eef2ff 100%);
+    border-bottom: 1px solid #ddd6fe;
+    flex-wrap: wrap;
+  }
+
+  .ia-pilot-info {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .ia-pilot-icon {
+    color: #7c3aed;
+    flex-shrink: 0;
+  }
+
+  .ia-pilot-info strong {
+    display: block;
+    font-size: 0.88rem;
+    color: #4c1d95;
+  }
+
+  .ia-pilot-info small {
+    display: block;
+    font-size: 0.78rem;
+    color: #64748b;
+  }
+
+  .ia-pilot-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .btn-ia-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border-radius: 9px;
+    padding: 0.5rem 0.9rem;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    background: #7c3aed;
+    border: 1px solid #7c3aed;
+    color: #fff;
+    transition: background 0.15s;
+  }
+
+  .btn-ia-all:hover:not(:disabled) {
+    background: #6d28d9;
+  }
+
+  .btn-ia-all:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .btn-sm {
+    padding: 0.48rem 0.8rem;
+    font-size: 0.8rem;
+  }
+
+  .ia-toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .ia-toggle-pill.ia-on {
+    background: #ede9fe;
+    color: #5b21b6;
+    border-color: #c4b5fd;
+  }
+
+  .ia-toggle-pill.ia-on:hover {
+    background: #ddd6fe;
+  }
+
+  .ia-toggle-pill.ia-off {
+    background: #f1f5f9;
+    color: #64748b;
+    border-color: #cbd5e1;
+  }
+
+  .ia-toggle-pill.ia-off:hover {
+    background: #e2e8f0;
+    color: #334155;
+  }
+
+  .ia-toggle-pill:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 
   .actions {
     display: flex;

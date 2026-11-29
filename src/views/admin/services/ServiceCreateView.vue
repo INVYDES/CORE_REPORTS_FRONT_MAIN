@@ -7,6 +7,7 @@
   import { areasApi } from '../../../api/areas'
   import client from '../../../api/client'
   import { useToast } from 'vue-toastification'
+  import IaTechRecommendations from '../../../components/ia/IaTechRecommendations.vue'
 
   const router = useRouter()
   const toast = useToast()
@@ -176,6 +177,12 @@
               {{ tech.nombre }} {{ tech.apellidos }}
             </option>
           </select>
+          <IaTechRecommendations
+            tipo-origen="servicio_programado"
+            :categoria="formData.categoria"
+            :selected-technician-id="formData.asignadoA"
+            @select="id => (formData.asignadoA = id)"
+          />
         </div>
 
         <div class="form-grid">

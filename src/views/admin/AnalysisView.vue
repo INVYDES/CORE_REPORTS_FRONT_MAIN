@@ -652,6 +652,9 @@
         </div>
       </div>
     </section>
+
+    <!-- Módulo opcional de Inteligencia Operativa IA (solo visible si ia_activa = 1) -->
+    <IaAdminMetricsSection />
   </div>
 </template>
 
@@ -666,6 +669,7 @@
   import type { Service } from '../../data/mockServicios'
   import { parseLocalDate, stripUtcSuffix, utcALocal } from '../../utils/reportMeta'
   import html2pdf from 'html2pdf.js'
+  import IaAdminMetricsSection from '../../components/ia/IaAdminMetricsSection.vue'
 
   // Initialize auth
   const authStore = useAuthStore()

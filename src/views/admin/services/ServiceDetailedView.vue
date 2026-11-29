@@ -20,6 +20,7 @@
   import { useToast } from 'vue-toastification'
   import { useAuthStore } from '../../../stores/authStore'
   import { storeToRefs } from 'pinia'
+  import IaTechRecommendations from '../../../components/ia/IaTechRecommendations.vue'
 
   const authStore = useAuthStore()
   const { currentUser } = storeToRefs(authStore)
@@ -461,6 +462,14 @@
                 {{ tech.nombre }} {{ tech.apellidos }}
               </option>
             </select>
+
+            <IaTechRecommendations
+              tipo-origen="servicio_programado"
+              :referencia-id="service.id"
+              :categoria="service.categoriaRaw"
+              :selected-technician-id="selectedTechnician"
+              @select="id => (selectedTechnician = id)"
+            />
 
             <!-- Button "Confirmar Asignación"-->
             <button
