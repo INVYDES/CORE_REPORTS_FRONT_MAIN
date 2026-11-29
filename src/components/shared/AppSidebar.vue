@@ -26,8 +26,8 @@
 
   const rolLabels: Record<number, string> = {
     0: 'Cliente',
-    1: 'Admin Técnico',
-    2: 'Admin Comercial',
+    1: 'Coordinador (Admin)',
+    2: 'Coordinador (Admin)',
     3: 'Técnico',
     4: 'Super Admin',
   }

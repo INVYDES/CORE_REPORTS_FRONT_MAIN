@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, onMounted } from 'vue'
+  import { useRouter } from 'vue-router'
   import { useAuthStore } from '../../stores/authStore'
   import { storeToRefs } from 'pinia'
   import client from '../../api/client'
@@ -22,8 +23,11 @@
     Check,
     ExternalLink,
     Send,
+    ShieldAlert,
+    ArrowRight,
   } from 'lucide-vue-next'
 
+  const router = useRouter()
   const authStore = useAuthStore()
   const { currentUser } = storeToRefs(authStore)
   const toast = useToast()
@@ -227,22 +231,21 @@
   })
 
   const adminRoleLabel = computed(() => {
-    return currentUser.value?.rol === 1 ? 'Administrador Técnico' : 'Administrador Comercial'
+    return currentUser.value?.rol === 1 || currentUser.value?.rol === 2
+      ? 'Coordinador (Admin)'
+      : 'Técnico'
   })
 
   // Helper to get role text
   const getRoleText = (rol: number) => {
     switch (Number(rol)) {
-      case 0:
-        return 'Usuario Básico'
       case 1:
-        return 'Administrador Técnico'
       case 2:
-        return 'Administrador Comercial'
+        return 'Coordinador (Admin)'
       case 3:
         return 'Técnico'
       default:
-        return 'Desconocido'
+        return 'Técnico'
     }
   }
 
@@ -268,6 +271,7 @@
   // User Modal State
   const isUserModalOpen = ref(false)
   const isEditing = ref(false)
+  const editingOriginalRol = ref<number>(3)
   const showPassword = ref(false)
   const userForm = ref({
     idUsuario: 0,
@@ -277,6 +281,38 @@
     numeroEmpleado: '',
     rol: 3,
     password: '',
+  })
+
+  // Verificación de 2 pasos para transferir el rol de Coordinador (Admin)
+  const isTransferModalOpen = ref(false)
+  const transferStep = ref<1 | 2>(1)
+  const transferAck = ref(false)
+  const transferKeyword = ref('')
+  const transferAdminPassword = ref('')
+  const showTransferPassword = ref(false)
+  const transferringAdmin = ref(false)
+  const transferError = ref('')
+
+  const currentCoordinatorUser = computed(
+    () => localUsers.value.find(u => u.rol === 1 || u.rol === 2) || null
+  )
+
+  const currentCoordinatorName = computed(() => {
+    const coord = currentCoordinatorUser.value
+    if (coord) return `${coord.nombre} ${coord.apellidos}`.trim()
+    return adminName.value
+  })
+
+  const isEditingCurrentCoordinator = computed(
+    () => isEditing.value && (editingOriginalRol.value === 1 || editingOriginalRol.value === 2)
+  )
+
+  const requiresAdminTransferVerification = computed(() => {
+    if (Number(userForm.value.rol) !== 1) return false
+    if (isEditing.value) {
+      return editingOriginalRol.value !== 1 && editingOriginalRol.value !== 2
+    }
+    return Boolean(currentCoordinatorUser.value)
   })
 
   const openModalForAdd = () => {
@@ -289,24 +325,104 @@
       rol: 3,
       password: '',
     }
+    editingOriginalRol.value = 3
     isEditing.value = false
     showPassword.value = false
     isUserModalOpen.value = true
   }
 
   const openModalForEdit = (user: any) => {
+    const normalizedRol = user.rol === 1 || user.rol === 2 ? 1 : 3
     userForm.value = {
       idUsuario: user.idUsuario,
       nombre: user.nombre,
       apellidos: user.apellidos,
       correo: user.correo,
       numeroEmpleado: user.numeroEmpleado,
-      rol: user.rol,
+      rol: normalizedRol,
       password: '', // Don't populate password
     }
+    editingOriginalRol.value = normalizedRol
     isEditing.value = true
     showPassword.value = false
     isUserModalOpen.value = true
+  }
+
+  const abrirVerificacionTransferencia = () => {
+    transferStep.value = 1
+    transferAck.value = false
+    transferKeyword.value = ''
+    transferAdminPassword.value = ''
+    showTransferPassword.value = false
+    transferError.value = ''
+    isTransferModalOpen.value = true
+  }
+
+  const cerrarVerificacionTransferencia = () => {
+    isTransferModalOpen.value = false
+    transferAdminPassword.value = ''
+    transferKeyword.value = ''
+    transferError.value = ''
+  }
+
+  const executeSaveUser = async (transferAuth?: {
+    confirmar_cambio_admin: boolean
+    password_admin: string
+  }) => {
+    const nuevaPassword = (userForm.value.password || '').trim()
+    let respData: any = null
+
+    if (isEditing.value) {
+      const payload: Record<string, any> = {
+        nombre: userForm.value.nombre,
+        apellidos: userForm.value.apellidos,
+        email: userForm.value.correo,
+        rol: userForm.value.rol,
+        numero_empleado: userForm.value.numeroEmpleado || null,
+      }
+      if (nuevaPassword) {
+        payload.password = nuevaPassword
+      }
+      if (transferAuth) {
+        payload.confirmar_cambio_admin = transferAuth.confirmar_cambio_admin
+        payload.password_admin = transferAuth.password_admin
+      }
+      const res = await client.put(`/usuarios/${userForm.value.idUsuario}`, payload)
+      respData = res.data
+    } else {
+      const payload: Record<string, any> = {
+        nombre: userForm.value.nombre,
+        apellidos: userForm.value.apellidos,
+        email: userForm.value.correo,
+        password: userForm.value.password,
+        rol: userForm.value.rol,
+        numero_empleado: userForm.value.numeroEmpleado || null,
+      }
+      if (transferAuth) {
+        payload.confirmar_cambio_admin = transferAuth.confirmar_cambio_admin
+        payload.password_admin = transferAuth.password_admin
+      }
+      const res = await client.post('/usuarios', payload)
+      respData = res.data
+    }
+
+    isTransferModalOpen.value = false
+    isUserModalOpen.value = false
+
+    if (respData?.transferencia_admin) {
+      toast.success(
+        `${userForm.value.nombre} ${userForm.value.apellidos} es ahora Coordinador (Admin). El coordinador anterior pasó automáticamente a Técnico.`
+      )
+      await authStore.fetchMe()
+      if (respData?.sesion_cambio_a_tecnico || authStore.currentUser?.rol === 3) {
+        router.push({ name: 'dashboard' })
+        return
+      }
+    } else {
+      toast.success(isEditing.value ? 'Usuario actualizado' : 'Usuario creado correctamente')
+    }
+
+    await loadUsers()
   }
 
   const saveUser = async () => {
@@ -314,44 +430,52 @@
       toast.warning('Completa nombre, apellidos y correo')
       return
     }
-    try {
-      if (isEditing.value) {
-        const nuevaPassword = (userForm.value.password || '').trim()
-        if (nuevaPassword && nuevaPassword.length < 6) {
-          toast.warning('La contraseña debe tener al menos 6 caracteres')
-          return
-        }
-        const payload: Record<string, any> = {
-          nombre: userForm.value.nombre,
-          apellidos: userForm.value.apellidos,
-          email: userForm.value.correo,
-          rol: userForm.value.rol,
-          numero_empleado: userForm.value.numeroEmpleado || null,
-        }
-        if (nuevaPassword) {
-          payload.password = nuevaPassword
-        }
-        await client.put(`/usuarios/${userForm.value.idUsuario}`, payload)
-        toast.success('Usuario actualizado')
-      } else {
-        if (!userForm.value.password || userForm.value.password.length < 6) {
-          toast.warning('La contraseña debe tener al menos 6 caracteres')
-          return
-        }
-        await client.post('/usuarios', {
-          nombre: userForm.value.nombre,
-          apellidos: userForm.value.apellidos,
-          email: userForm.value.correo,
-          password: userForm.value.password,
-          rol: userForm.value.rol,
-          numero_empleado: userForm.value.numeroEmpleado || null,
-        })
-        toast.success('Usuario creado correctamente')
+    if (isEditing.value) {
+      const nuevaPassword = (userForm.value.password || '').trim()
+      if (nuevaPassword && nuevaPassword.length < 6) {
+        toast.warning('La contraseña debe tener al menos 6 caracteres')
+        return
       }
-      isUserModalOpen.value = false
-      await loadUsers()
+    } else if (!userForm.value.password || userForm.value.password.length < 6) {
+      toast.warning('La contraseña debe tener al menos 6 caracteres')
+      return
+    }
+
+    // Cambio de Técnico -> Coordinador (Admin): exigir procedimiento de verificación de 2 pasos
+    if (requiresAdminTransferVerification.value) {
+      abrirVerificacionTransferencia()
+      return
+    }
+
+    try {
+      await executeSaveUser()
     } catch (e: any) {
       toast.error(e?.response?.data?.message || 'No se pudo guardar el usuario')
+    }
+  }
+
+  const confirmarTransferenciaPaso2 = async () => {
+    transferError.value = ''
+    if (transferKeyword.value.trim().toUpperCase() !== 'TRANSFERIR') {
+      transferError.value = 'Escribe exactamente la palabra TRANSFERIR para confirmar.'
+      return
+    }
+    if (!transferAdminPassword.value) {
+      transferError.value = 'Ingresa tu contraseña actual de Coordinador.'
+      return
+    }
+
+    transferringAdmin.value = true
+    try {
+      await executeSaveUser({
+        confirmar_cambio_admin: true,
+        password_admin: transferAdminPassword.value,
+      })
+    } catch (e: any) {
+      transferError.value =
+        e?.response?.data?.message || 'No se pudo completar la transferencia del rol.'
+    } finally {
+      transferringAdmin.value = false
     }
   }
 
@@ -1279,12 +1403,25 @@
               </div>
               <div class="form-group mb-0">
                 <label>Rol</label>
-                <select v-model="userForm.rol" class="editable-input">
-                  <option :value="0">Usuario Básico</option>
-                  <option :value="1">Admin Técnico</option>
-                  <option :value="2">Admin Comercial</option>
+                <select
+                  v-model="userForm.rol"
+                  class="editable-input"
+                  :disabled="isEditingCurrentCoordinator"
+                >
                   <option :value="3">Técnico</option>
+                  <option :value="1">Coordinador (Admin)</option>
                 </select>
+                <p v-if="isEditingCurrentCoordinator" class="text-xs text-slate-500 mt-1">
+                  Para cambiar de Coordinador, edita al técnico que asumirá el rol y asígnale
+                  Coordinador (Admin).
+                </p>
+                <p
+                  v-else-if="requiresAdminTransferVerification"
+                  class="text-xs text-amber-700 mt-1 font-medium"
+                >
+                  Al guardar se iniciará la verificación en 2 pasos y el coordinador actual pasará
+                  automáticamente a Técnico.
+                </p>
               </div>
             </div>
 
@@ -1325,8 +1462,199 @@
             </button>
             <div class="flex-1"></div>
             <button @click="isUserModalOpen = false" class="btn-outline">Cancelar</button>
-            <button @click="saveUser" class="btn-primary">Guardar Usuario</button>
+            <button @click="saveUser" class="btn-primary">
+              {{
+                requiresAdminTransferVerification
+                  ? 'Continuar verificación (2 pasos)'
+                  : 'Guardar Usuario'
+              }}
+            </button>
           </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Modal de Verificación en 2 Pasos para Transferir Rol de Coordinador (Admin) -->
+    <Teleport to="body">
+      <div
+        v-if="isTransferModalOpen"
+        class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4"
+        @click.self="cerrarVerificacionTransferencia"
+      >
+        <div
+          class="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200"
+        >
+          <div class="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-center gap-3">
+            <div
+              class="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0"
+            >
+              <ShieldAlert :size="20" />
+            </div>
+            <div>
+              <p class="text-xs font-bold uppercase tracking-wider text-amber-700">
+                Verificación de seguridad · Paso {{ transferStep }} de 2
+              </p>
+              <h3 class="text-base font-bold text-slate-900 m-0">
+                Transferir rol de Coordinador (Admin)
+              </h3>
+            </div>
+          </div>
+
+          <!-- Paso 1: Revisión y confirmación explícita -->
+          <div v-if="transferStep === 1" class="p-6 space-y-4">
+            <p class="text-sm text-slate-600 m-0">
+              Cada licencia permite únicamente <strong>1 Coordinador (Admin)</strong>. Al confirmar
+              esta operación se realizará el siguiente intercambio automático:
+            </p>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3 text-sm">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs text-slate-500 block">Coordinador actual</span>
+                  <strong class="text-slate-900">{{ currentCoordinatorName }}</strong>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-700">Coordinador</span>
+                  <ArrowRight :size="14" class="text-slate-400" />
+                  <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800">Técnico</span>
+                </div>
+              </div>
+              <hr class="border-slate-200" />
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs text-slate-500 block">Nuevo Coordinador (Admin)</span>
+                  <strong class="text-slate-900">
+                    {{ userForm.nombre }} {{ userForm.apellidos }}
+                  </strong>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700">Técnico</span>
+                  <ArrowRight :size="14" class="text-slate-400" />
+                  <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800"
+                    >Coordinador</span
+                  >
+                </div>
+              </div>
+            </div>
+
+            <div
+              class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 leading-relaxed"
+            >
+              <strong>Importante:</strong> Al completar el paso 2, tu cuenta pasará automáticamente
+              a rol <strong>Técnico</strong> y dejarás de tener acceso a Mi Perfil, gestión de
+              usuarios y configuración de empresa.
+            </div>
+
+            <label
+              class="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer select-none"
+            >
+              <input
+                v-model="transferAck"
+                type="checkbox"
+                class="mt-1 w-4 h-4 accent-blue-600"
+              />
+              <span>
+                Confirmo que deseo transferir el rol de Coordinador (Admin) a
+                <strong>{{ userForm.nombre }} {{ userForm.apellidos }}</strong> y que el coordinador
+                actual pase a Técnico.
+              </span>
+            </label>
+
+            <div class="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                class="btn-outline"
+                @click="cerrarVerificacionTransferencia"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                class="btn-primary"
+                :disabled="!transferAck"
+                @click="transferStep = 2"
+              >
+                Continuar al Paso 2
+              </button>
+            </div>
+          </div>
+
+          <!-- Paso 2: Palabra clave + contraseña del Coordinador actual -->
+          <form v-else class="p-6 space-y-4" @submit.prevent="confirmarTransferenciaPaso2">
+            <p class="text-sm text-slate-600 m-0">
+              Para evitar cambios accidentales, escribe la palabra
+              <strong>TRANSFERIR</strong> e ingresa tu contraseña actual de Coordinador.
+            </p>
+
+            <div
+              v-if="transferError"
+              class="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg p-3 font-medium"
+            >
+              {{ transferError }}
+            </div>
+
+            <div class="form-group mb-0">
+              <label for="transfer-keyword">Escribe TRANSFERIR para confirmar</label>
+              <input
+                id="transfer-keyword"
+                v-model="transferKeyword"
+                type="text"
+                autocomplete="off"
+                class="editable-input"
+                placeholder="TRANSFERIR"
+                required
+              />
+            </div>
+
+            <div class="form-group mb-0">
+              <label for="transfer-admin-pass">Contraseña actual del Coordinador</label>
+              <div class="password-wrap">
+                <input
+                  id="transfer-admin-pass"
+                  v-model="transferAdminPassword"
+                  :type="showTransferPassword ? 'text' : 'password'"
+                  autocomplete="current-password"
+                  class="editable-input"
+                  placeholder="Tu contraseña actual"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  @click="showTransferPassword = !showTransferPassword"
+                >
+                  <EyeOff v-if="showTransferPassword" :size="18" />
+                  <Eye v-else :size="18" />
+                </button>
+              </div>
+            </div>
+
+            <div class="flex justify-between items-center gap-2 pt-2">
+              <button type="button" class="btn-outline" @click="transferStep = 1">
+                ← Volver al Paso 1
+              </button>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="btn-outline"
+                  @click="cerrarVerificacionTransferencia"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  class="btn-primary"
+                  :disabled="
+                    transferringAdmin ||
+                    transferKeyword.trim().toUpperCase() !== 'TRANSFERIR' ||
+                    !transferAdminPassword
+                  "
+                >
+                  {{ transferringAdmin ? 'Transfiriendo…' : 'Confirmar transferencia' }}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       </div>
     </Teleport>
