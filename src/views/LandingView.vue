@@ -609,6 +609,20 @@
         </div>
       </section>
 
+      <!-- ============ MARQUESINA CLIENTES ============ -->
+      <section class="clients-strip" aria-label="Clientes que confían en cReport">
+        <div class="clients-marquee-wrap">
+          <div class="clients-marquee-track">
+            <div v-for="rep in 4" :key="rep" class="clients-marquee-group" :aria-hidden="rep > 1">
+              <img src="/clients/veracruz-asur.png" alt="Veracruz ASUR" class="client-wm-logo" />
+              <img src="/clients/mta.png" alt="MTA" class="client-wm-logo client-wm-sm" />
+              <img src="/clients/merag.png" alt="MERAG Comercial" class="client-wm-logo client-wm-tall" />
+              <img src="/clients/fufurucho.png" alt="Fufurucho" class="client-wm-logo" />
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ============ PRODUCTO ============ -->
       <section id="producto" class="section section-soft">
         <div class="container">
@@ -1867,6 +1881,69 @@
     background:
       radial-gradient(900px 420px at 12% -10%, #172554 0%, rgba(23, 37, 84, 0) 70%),
       radial-gradient(700px 380px at 92% 0%, #0f172a 0%, rgba(15, 23, 42, 0) 65%);
+  }
+
+  /* ---------- Marquesina discreta de clientes ---------- */
+  .clients-strip {
+    background: #e9edf3;
+    border-top: 1px solid #d8e0ea;
+    border-bottom: 1px solid #d8e0ea;
+    padding: 0.9rem 0;
+    overflow: hidden;
+  }
+  .clients-marquee-wrap {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  }
+  .clients-marquee-track {
+    display: flex;
+    width: max-content;
+    animation: clients-marquee-scroll 30s linear infinite;
+  }
+  .clients-strip:hover .clients-marquee-track {
+    animation-play-state: paused;
+  }
+  .clients-marquee-group {
+    display: flex;
+    align-items: center;
+    gap: 4rem;
+    padding-right: 4rem;
+  }
+  .client-wm-logo {
+    height: 26px;
+    width: auto;
+    max-width: 150px;
+    object-fit: contain;
+    filter: grayscale(100%) contrast(1.1);
+    opacity: 0.42;
+    transition: opacity 0.25s ease;
+    user-select: none;
+    pointer-events: auto;
+  }
+  .client-wm-logo.client-wm-sm {
+    height: 22px;
+  }
+  .client-wm-logo.client-wm-tall {
+    height: 32px;
+  }
+  .client-wm-logo:hover {
+    opacity: 0.72;
+  }
+  @keyframes clients-marquee-scroll {
+    0% {
+      transform: translateX(0);
+    }
+    100% {
+      transform: translateX(-50%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .clients-marquee-track {
+      animation: none;
+    }
   }
   html.theme-dark .orb-a {
     background: #1d4ed8;
