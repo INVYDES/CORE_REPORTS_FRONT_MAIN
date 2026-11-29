@@ -154,7 +154,12 @@
     return u ? `${u.nombre} ${u.apellidos || ''}`.trim() : 'Sin asignar'
   }
 
-  // Filtro de usuario para Admins: por defecto toda la empresa o un usuario específico.
+  // Solo técnicos en el selector de filtro (excluye administradores)
+  const filterableTechnicians = computed(() =>
+    rawUsers.value.filter((u: any) => Number(u.rol) === 3)
+  )
+
+  // Filtro de usuario para Admins: por defecto toda la empresa o un técnico específico.
   const workerFilter = ref<string>('all')
 
   const targetUserId = computed<number | null>(() => {
@@ -397,7 +402,7 @@
         >
           <option value="all">Toda la empresa (Todos)</option>
           <option
-            v-for="u in rawUsers"
+            v-for="u in filterableTechnicians"
             :key="u.id ?? u.idUsuario"
             :value="String(u.id ?? u.idUsuario)"
           >

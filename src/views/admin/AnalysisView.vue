@@ -887,7 +887,7 @@
       const list = res.data || res
       realTechs.value = Array.isArray(list)
         ? list
-            .filter((u: any) => [1, 3].includes(u.rol))
+            .filter((u: any) => Number(u.rol) === 3)
             .map((u: any) => ({ id: u.id, nombre: `${u.nombre} ${u.apellidos}` }))
         : []
     } catch {}

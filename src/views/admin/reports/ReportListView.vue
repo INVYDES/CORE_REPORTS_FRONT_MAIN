@@ -216,19 +216,25 @@
   })
   watch(areaId, loadReports)
 
-  // Lista de usuarios disponibles para filtrar (Admin Técnico / Administradores)
+  // Lista de técnicos disponibles para filtrar (excluye administradores)
   const availableUsers = computed(() => {
     const map = new Map<number, string>()
+    const adminIds = new Set<number>()
     users.value.forEach((u: any) => {
       const id = Number(u.id ?? u.idUsuario)
-      if (id) {
-        const name = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
-        map.set(id, name || `Usuario #${id}`)
+      const rol = Number(u.rol)
+      if (!id) return
+      if (rol === 1 || rol === 2 || rol === 4) {
+        adminIds.add(id)
+        return
       }
+      if (rol !== 3) return
+      const name = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
+      map.set(id, name || `Usuario #${id}`)
     })
     reports.value.forEach((r: any) => {
       const id = Number(r.creadoPor)
-      if (id && !map.has(id)) {
+      if (id && !adminIds.has(id) && !map.has(id)) {
         map.set(id, getUserName(id))
       }
     })

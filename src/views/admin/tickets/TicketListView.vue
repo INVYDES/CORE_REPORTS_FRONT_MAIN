@@ -66,11 +66,18 @@
     const depId =
       (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
     const map = new Map<string, string>()
+    const adminIds = new Set<string>()
 
     users.value.forEach((u: any) => {
       const uDep = u.dependencia_id ?? u.idDependencia
       if (depId && uDep && Number(uDep) !== Number(depId)) return
       const id = String(u.id ?? u.idUsuario ?? '')
+      const rol = Number(u.rol)
+      if (rol === 1 || rol === 2 || rol === 4) {
+        if (id) adminIds.add(id)
+        return
+      }
+      if (rol !== 3) return
       const fullName = `${u.nombre || ''} ${u.apellidos || ''}`.trim()
       if (id && fullName) {
         map.set(id, fullName)
@@ -82,7 +89,7 @@
         return
       if (t.usuarioAsignadoId && t.atendio) {
         const id = String(t.usuarioAsignadoId)
-        if (!map.has(id)) {
+        if (!adminIds.has(id) && !map.has(id)) {
           map.set(id, t.atendio)
         }
       }

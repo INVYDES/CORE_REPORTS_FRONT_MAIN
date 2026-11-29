@@ -267,7 +267,7 @@
       const u = await client.get('/tecnicos').then(r => r.data)
       const list = u.data || u
       availableTechniciansReal.value = Array.isArray(list)
-        ? list.filter((x: any) => [1, 3].includes(x.rol))
+        ? list.filter((x: any) => Number(x.rol) === 3)
         : []
     } catch {
       /* no-op */
