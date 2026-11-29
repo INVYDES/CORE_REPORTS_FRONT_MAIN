@@ -17,7 +17,6 @@
     FilePlus2,
     CalendarDays,
     ShieldCheck,
-    CreditCard,
   } from 'lucide-vue-next'
 
   const authStore = useAuthStore()
@@ -76,13 +75,6 @@
         path: 'plataforma',
         icon: ShieldCheck,
         roles: [4],
-      },
-
-      {
-        label: 'Mi licencia',
-        path: 'licencia',
-        icon: CreditCard,
-        roles: [1, 2],
       },
 
       {

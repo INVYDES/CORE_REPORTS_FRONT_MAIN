@@ -6,6 +6,9 @@
   import client from '../../api/client'
   import { getAllPages } from '../../api/paginate'
   import SelectorPasarela from '../../components/shared/SelectorPasarela.vue'
+  import CheckoutBricksModal, {
+    type BricksPlanSelection,
+  } from '../../components/licencias/CheckoutBricksModal.vue'
   import { usePasarelas } from '../../composables/usePasarelas'
   import { useToast } from 'vue-toastification'
   import {
@@ -516,11 +519,15 @@
     }
   }
 
-  // Modal de Cambio de Plan
+  // Modal de Cambio de Plan + Checkout Bricks embebido
   const isPlanModalOpen = ref(false)
   const { pasarelas, seleccionada: pasarela, actual: pasarelaActual } = usePasarelas()
   const availablePlans = ref<any[]>([])
   const buyingPlanId = ref<string | number | null>(null)
+  const bricksDisponible = ref(false)
+  const bricksModalOpen = ref(false)
+  const bricksSelection = ref<BricksPlanSelection | null>(null)
+  const ultimoPlanBricks = ref<any | null>(null)
 
   const planKey = (plan: any) => plan?.token || plan?.codigo || plan?.id
 
@@ -528,7 +535,7 @@
 
   const esPlanGratis = (plan: any) => plan?.codigo === 'trial' || Number(plan?.precio) === 0
   const precioDePlan = (plan: any) =>
-    plan?.tipo === 'anual' && plan?.precio_anual ? Number(plan.precio_anual) : Number(plan?.precio || 0)
+    plan?.tipo === 'anual' && plan?.precio_anual ? Number(plan.precio_anual) : Number(plan.precio || 0)
   const periodoDePlan = (plan: any) => (plan?.tipo === 'anual' ? 'año' : 'mes')
   const usuariosDePlan = (plan: any) => plan?.max_usuarios ?? plan?.limite_usuarios ?? null
   // Reparto del plan: 1 administrador (sin contar como técnico) + N técnicos.
@@ -547,13 +554,21 @@
   // Sin planes inventados: si la API falla se avisa en el modal.
   const loadPlans = async () => {
     plansError.value = false
-    try {
-      const res = await client.get('/licencias/disponibles').then(r => r.data)
-      const list = res.data || res || []
+    const [planesRes, bricksRes] = await Promise.allSettled([
+      client.get('/licencias/disponibles').then(r => r.data),
+      client.get('/pagos/bricks/config').then(r => r.data),
+    ])
+
+    if (planesRes.status === 'fulfilled') {
+      const list = planesRes.value?.data || planesRes.value || []
       availablePlans.value = Array.isArray(list) ? list : []
-    } catch {
+    } else {
       availablePlans.value = []
       plansError.value = true
+    }
+
+    if (bricksRes.status === 'fulfilled') {
+      bricksDisponible.value = Boolean(bricksRes.value?.data?.bricks_disponible)
     }
   }
 
@@ -562,11 +577,7 @@
     isPlanModalOpen.value = true
   }
 
-  /**
-   * Planes de pago: el backend crea el checkout de Mercado Pago (solo tarjeta de
-   * crédito o débito) y se redirige ahí. El plan gratis se activa directo.
-   */
-  const selectPlan = async (plan: any) => {
+  const ejecutarCheckoutProPlan = async (plan: any) => {
     if (buyingPlanId.value !== null) return
     buyingPlanId.value = planKey(plan)
     try {
@@ -593,6 +604,45 @@
       toast.error(e?.response?.data?.message || 'No se pudo iniciar el pago. Intenta de nuevo.')
     } finally {
       buyingPlanId.value = null
+    }
+  }
+
+  /**
+   * Planes de pago: si Checkout Bricks está ON en /configuraciones se abre embebido
+   * sin salir de cReport; si está OFF se usa Checkout Pro. El plan gratis se activa directo.
+   */
+  const selectPlan = async (plan: any) => {
+    if (buyingPlanId.value !== null) return
+
+    if (!esPlanGratis(plan) && bricksDisponible.value) {
+      ultimoPlanBricks.value = plan
+      bricksSelection.value = {
+        planId: Number(plan.id),
+        licenciaToken: plan.token || undefined,
+        nombre: plan.nombre || `Plan ${plan.tipo || ''}`,
+        periodo: plan.tipo === 'anual' ? 'anual' : 'mensual',
+        dependenciaId: Number(
+          company.value?.idDependencia || (currentUser.value as any)?.dependencia_id || 0
+        ),
+        montoVisual: precioDePlan(plan),
+      }
+      isPlanModalOpen.value = false
+      bricksModalOpen.value = true
+      return
+    }
+
+    await ejecutarCheckoutProPlan(plan)
+  }
+
+  const onBricksApproved = async () => {
+    toast.success('¡Pago aprobado! Tu licencia está activa.')
+    await authStore.fetchMe()
+    await loadCompany()
+  }
+
+  const onBricksFallbackCheckoutPro = async () => {
+    if (ultimoPlanBricks.value) {
+      await ejecutarCheckoutProPlan(ultimoPlanBricks.value)
     }
   }
 
@@ -1313,9 +1363,11 @@
               <h3 class="text-lg font-bold text-slate-800">Cambiar o Mejorar Plan</h3>
               <p class="text-xs text-slate-500 mt-0.5">
                 {{
-                  pasarelas.length
-                    ? `Pagas con ${pasarelas.map(p => p.nombre).join(' o ')}`
-                    : 'El pago en línea no está disponible por ahora'
+                  bricksDisponible
+                    ? 'Paga directamente dentro de cReport con tarjeta, efectivo (OXXO) o Mercado Pago'
+                    : pasarelas.length
+                      ? `Pagas con ${pasarelas.map(p => p.nombre).join(' o ')}`
+                      : 'El pago en línea no está disponible por ahora'
                 }}
               </p>
             </div>
@@ -1326,7 +1378,7 @@
           <div v-if="plansError || availablePlans.length === 0" class="p-6 text-sm text-slate-600">
             No se pudieron cargar los planes. Cierra esta ventana e inténtalo de nuevo.
           </div>
-          <div v-if="pasarelas.length > 1" class="px-6 pt-4">
+          <div v-if="!bricksDisponible && pasarelas.length > 1" class="px-6 pt-4">
             <SelectorPasarela v-model="pasarela" :pasarelas="pasarelas" />
           </div>
           <div v-if="!(plansError || availablePlans.length === 0)" class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1363,7 +1415,9 @@
                     ? 'Procesando...'
                     : esPlanGratis(plan)
                       ? 'Cambiar a Gratis'
-                      : `Pagar con ${pasarelaActual?.nombre || 'tarjeta'}`
+                      : bricksDisponible
+                        ? 'Elegir plan y pagar'
+                        : `Pagar con ${pasarelaActual?.nombre || 'tarjeta'}`
                 }}
               </button>
             </div>
@@ -1396,6 +1450,15 @@
         </div>
       </div>
     </Teleport>
+
+    <!-- Modal de Checkout Bricks (pago embebido sin salir de cReport) -->
+    <CheckoutBricksModal
+      :open="bricksModalOpen"
+      :selection="bricksSelection"
+      @close="bricksModalOpen = false"
+      @approved="onBricksApproved"
+      @fallback-checkout-pro="onBricksFallbackCheckoutPro"
+    />
 
     <!-- User Form Modal -->
     <Teleport to="body">
