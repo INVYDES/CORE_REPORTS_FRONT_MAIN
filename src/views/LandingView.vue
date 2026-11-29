@@ -431,8 +431,12 @@
       <span class="scroll-progress" :style="{ width: scrollProgress + '%' }"></span>
 
       <div class="container header-inner">
-        <a class="brand" href="/" @click.prevent="goTo('top')">
-          <span class="brand-mark">coreReport</span>
+        <a class="brand" href="/" @click.prevent="goTo('top')" aria-label="cReport">
+          <img
+            src="/logo_creport_nav.png"
+            alt="cReport"
+            class="brand-logo"
+          />
         </a>
 
         <nav class="nav-desktop">
@@ -931,12 +935,14 @@
   }
   .brand {
     text-decoration: none;
+    display: inline-flex;
+    align-items: center;
   }
-  .brand-mark {
-    font-weight: 900;
-    font-size: 1.25rem;
-    letter-spacing: -0.02em;
-    color: var(--primary);
+  .brand-logo {
+    height: 40px;
+    width: auto;
+    display: block;
+    object-fit: contain;
   }
   .nav-desktop {
     display: flex;
@@ -1816,8 +1822,10 @@
     background: rgba(11, 18, 32, 0.94);
     border-bottom-color: #1e293b;
   }
-  html.theme-dark .brand-mark {
-    color: #93c5fd;
+  html.theme-dark .brand-logo {
+    background: rgba(255, 255, 255, 0.94);
+    padding: 4px 10px;
+    border-radius: 10px;
   }
   html.theme-dark .nav-desktop a {
     color: #cbd5e1;
