@@ -34,11 +34,12 @@
 
   const planLabel = (code: string) =>
     (({ trial: 'Gratis', mensual: 'Mensual', anual: 'Anual' }) as any)[code] || code || '—'
-  const tierLabel = (limit: number) => {
-    if (!limit) return 'Básico'
-    if (limit <= 5) return 'Básico'
-    if (limit <= 20) return 'Intermedio'
-    return 'Empresa'
+  const tierLabel = (limit: number, rawTipo?: string) => {
+    if (rawTipo === 'trial' || (limit > 0 && limit <= 2)) return 'Libre'
+    if (limit <= 5) return '5 Usuarios'
+    if (limit <= 10) return '10 Usuarios'
+    if (limit <= 30) return '30 Usuarios'
+    return 'Enterprise'
   }
   const fmtDate = (d: string) => (d ? String(d).slice(0, 10) : '—')
 
@@ -48,7 +49,9 @@
 
   const mapCompany = (raw: any) => {
     if (!raw) return null
-    const limite = raw.limiteUsuarios ?? raw.limite_usuarios ?? 0
+    const rawTipo = String(raw.tipoLicencia ?? raw.tipo_licencia ?? 'trial')
+    const rawLimite = Number(raw.limiteUsuarios ?? raw.limite_usuarios ?? 0)
+    const limite = rawTipo === 'trial' ? 2 : rawLimite || 2
     return {
       idDependencia: raw.idDependencia ?? raw.id,
       nombre: raw.nombre || '',
@@ -56,10 +59,11 @@
       correoContacto: raw.correoContacto || raw.correo_contacto || '',
       correoReportes: raw.correoReportes || raw.correo_reportes || '',
       telefono: raw.telefono || '',
-      tipoLicencia: planLabel(raw.tipoLicencia ?? raw.tipo_licencia),
+      rawTipoLicencia: rawTipo,
+      tipoLicencia: planLabel(rawTipo),
       fechaExpiracionLicencia: fmtDate(raw.fechaExpiracionLicencia ?? raw.fecha_expiracion),
       limiteUsuarios: limite,
-      nivelUsuarios: tierLabel(limite),
+      nivelUsuarios: tierLabel(limite, rawTipo),
       logo: raw.logo || '',
       slug: raw.slug || (raw.nombre ? raw.nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : ''),
     }
@@ -222,6 +226,21 @@
     return (usedSeats.value / company.value.limiteUsuarios) * 100
   })
 
+  const isOverSeatLimit = computed(() => {
+    if (!company.value || !company.value.limiteUsuarios) return false
+    return usedSeats.value > Number(company.value.limiteUsuarios)
+  })
+
+  const isAtSeatLimit = computed(() => {
+    if (!company.value || !company.value.limiteUsuarios) return true
+    return usedSeats.value >= Number(company.value.limiteUsuarios)
+  })
+
+  const excessSeats = computed(() => {
+    if (!company.value || !company.value.limiteUsuarios) return 0
+    return Math.max(0, usedSeats.value - Number(company.value.limiteUsuarios))
+  })
+
   // Current user details to populate the admin field
   const adminName = computed(() => {
     const name = currentUser.value
@@ -316,6 +335,12 @@
   })
 
   const openModalForAdd = () => {
+    if (isAtSeatLimit.value) {
+      toast.error(
+        `Has alcanzado el límite de técnicos de tu Plan ${company.value?.nivelUsuarios || ''} (${company.value?.limiteUsuarios ?? 0} máx). Mejora tu plan para añadir más usuarios.`
+      )
+      return
+    }
     userForm.value = {
       idUsuario: 0,
       nombre: '',
@@ -1093,25 +1118,29 @@
           </div>
 
           <div>
-            <div class="flex justify-between items-end mb-2">
+            <div class="flex justify-between items-end mb-2 gap-2 flex-wrap">
               <p class="text-sm font-semibold text-slate-700">
                 Uso de Licencias (Seats):
                 <span class="font-normal text-slate-500"
-                  >Técnicos Asignados: {{ usedSeats }} de {{ company.limiteUsuarios }} (el admin no
-                  cuenta como técnico · Plan {{ company.nivelUsuarios }})</span
+                  >Técnicos Asignados: {{ usedSeats }} de {{ company.limiteUsuarios }} (el
+                  coordinador no cuenta como técnico · Plan {{ company.nivelUsuarios }})</span
                 >
               </p>
               <span
                 class="text-xs font-bold"
-                :class="seatsPercentage >= 100 ? 'text-red-500' : 'text-blue-600'"
-                >{{ Math.round(seatsPercentage) }}%</span
+                :class="isAtSeatLimit ? 'text-red-600' : 'text-blue-600'"
+                >{{
+                  isOverSeatLimit
+                    ? `Excedido (${usedSeats}/${company.limiteUsuarios})`
+                    : `${Math.round(seatsPercentage)}%`
+                }}</span
               >
             </div>
 
             <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
               <div
                 class="h-2.5 rounded-full transition-all duration-500"
-                :class="seatsPercentage >= 100 ? 'bg-red-500' : 'bg-blue-600'"
+                :class="isAtSeatLimit ? 'bg-red-500' : 'bg-blue-600'"
                 :style="{ width: `${Math.min(seatsPercentage, 100)}%` }"
               ></div>
             </div>
@@ -1119,7 +1148,8 @@
 
           <div class="pt-2">
             <button
-              v-if="usedSeats < company.limiteUsuarios"
+              v-if="!isAtSeatLimit"
+              type="button"
               @click="openModalForAdd"
               class="btn-primary flex items-center gap-2"
             >
@@ -1128,13 +1158,50 @@
             </button>
             <div v-else class="flex flex-col gap-3">
               <button
+                type="button"
                 class="btn-primary flex items-center gap-2 opacity-50 cursor-not-allowed w-max"
                 disabled
               >
                 <User :size="16" />
                 + Añadir Nuevo Usuario
               </button>
+
+              <!-- Error crítico cuando los técnicos activos superan el límite del plan -->
               <div
+                v-if="isOverSeatLimit"
+                class="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center justify-between gap-3 flex-wrap"
+              >
+                <div class="flex items-center gap-3">
+                  <div
+                    class="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0 text-red-600"
+                  >
+                    <ShieldAlert :size="20" />
+                  </div>
+                  <div class="text-sm text-red-800">
+                    <p class="font-bold">
+                      Límite de técnicos excedido ({{ usedSeats }} de {{ company.limiteUsuarios }})
+                    </p>
+                    <p class="text-xs text-red-700 mt-0.5">
+                      Tu Plan {{ company.nivelUsuarios }} permite máximo
+                      {{ company.limiteUsuarios }} técnicos activos (el coordinador no cuenta).
+                      Elimina {{ excessSeats }}
+                      {{ excessSeats === 1 ? 'técnico' : 'técnicos' }} o mejora tu plan para
+                      regularizar tu cuenta.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  @click="showPlanInfo"
+                  class="text-xs font-bold px-3 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors cursor-pointer"
+                >
+                  Mejorar Plan
+                </button>
+              </div>
+
+              <!-- Aviso cuando se alcanza exactamente el 100% del cupo -->
+              <div
+                v-else
                 class="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-center gap-3"
               >
                 <div
@@ -1159,10 +1226,12 @@
                   </svg>
                 </div>
                 <button
+                  type="button"
                   @click="showPlanInfo"
-                  class="text-amber-800 font-bold text-sm text-left hover:underline"
+                  class="text-amber-800 font-bold text-sm text-left hover:underline cursor-pointer"
                 >
-                  Límite alcanzado. Contacta a soporte para ampliar tu plan
+                  Límite de técnicos alcanzado ({{ usedSeats }} de {{ company.limiteUsuarios }} en
+                  Plan {{ company.nivelUsuarios }}). Haz clic aquí para mejorar tu plan.
                 </button>
               </div>
             </div>
