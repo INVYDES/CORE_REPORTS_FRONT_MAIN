@@ -5,6 +5,8 @@
   import { useAuthStore } from '../../stores/authStore'
   import { useToast } from 'vue-toastification'
   import { Eye, EyeOff } from 'lucide-vue-next'
+  import SelectorPasarela from '../../components/shared/SelectorPasarela.vue'
+  import { usePasarelas } from '../../composables/usePasarelas'
 
   const router = useRouter()
   const toast = useToast()
@@ -183,6 +185,8 @@
   })
 
   const licencias = ref<any[]>([])
+  // Formas de pago habilitadas (Mercado Pago, PayPal…)
+  const { pasarelas, seleccionada: pasarela, actual: pasarelaActual } = usePasarelas()
   const selectedLicencia = ref<string | null>(null)
   const licenciaRegistrada = ref<any | null>(null)
   const showPago = ref(false)
@@ -355,6 +359,10 @@
         // Token opaco del plan: lo emite el backend y tiene vigencia corta.
         licenciaToken: selectedPlan.value?.token || undefined,
         licenciaId: selectedPlan.value?.id ?? undefined,
+        pasarela:
+          selectedPlan.value && !esPlanGratuito(selectedPlan.value)
+            ? pasarela.value || undefined
+            : undefined,
       })
 
       const urlPago = data.pago?.init_point || ''
@@ -656,14 +664,27 @@
               </p>
             </div>
 
-            <!-- Cobro: los planes de pago se pagan en Mercado Pago con tarjeta -->
+            <!-- Cobro: los planes de pago se pagan en la pasarela elegida -->
             <div v-if="selectedPlan && !esPlanGratuito(selectedPlan)" class="pago-mp" data-test="pago-mp">
-              <strong>Pago con tarjeta de crédito o débito</strong>
-              <span>
-                Al crear tu cuenta te llevaremos a Mercado Pago para pagar
-                {{ precioPlan(selectedPlan) }}. Puedes usar una tarjeta guardada en tu cuenta de
-                Mercado Pago o capturar una nueva.
-              </span>
+              <template v-if="pasarelaActual">
+                <SelectorPasarela v-model="pasarela" :pasarelas="pasarelas" />
+                <strong>Pago con {{ pasarelaActual.nombre }}</strong>
+                <span v-if="pasarelaActual.codigo === 'tarjeta'">
+                  Al crear tu cuenta pasarás a la pantalla de pago para escribir tu tarjeta de
+                  crédito o débito y pagar {{ precioPlan(selectedPlan) }}.
+                </span>
+                <span v-else>
+                  Al crear tu cuenta te llevaremos a {{ pasarelaActual.nombre }} para pagar
+                  {{ precioPlan(selectedPlan) }} · {{ pasarelaActual.descripcion }}.
+                </span>
+              </template>
+              <template v-else>
+                <strong>Pago en línea no disponible por ahora</strong>
+                <span>
+                  Tu cuenta se crea con el mes gratis del plan; podrás pagar después desde «Mi
+                  licencia».
+                </span>
+              </template>
             </div>
           </div>
 

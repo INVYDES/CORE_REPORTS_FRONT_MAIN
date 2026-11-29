@@ -7,12 +7,15 @@
   import { useToast } from 'vue-toastification'
   import { AlertTriangle, CheckCircle2, ShieldCheck } from 'lucide-vue-next'
   import PricingPlans from '../../../components/shared/PricingPlans.vue'
+  import SelectorPasarela from '../../../components/shared/SelectorPasarela.vue'
+  import { usePasarelas } from '../../../composables/usePasarelas'
   import type { CicloPago, PlanCatalogo } from '../../../config/planes'
 
   const router = useRouter()
   const auth = useAuthStore()
   const { currentUser, isLicenciaVencida, isAdmin } = storeToRefs(auth)
   const toast = useToast()
+  const { pasarelas, seleccionada: pasarela } = usePasarelas()
 
   const licencias = ref<any[]>([])
   const loading = ref(true)
@@ -74,8 +77,11 @@
       const { data } = licencia.token
         ? await client.post('/licencias/comprar-mercadopago', {
             licenciaToken: licencia.token,
+            pasarela: pasarela.value || undefined,
           })
-        : await client.post(`/licencias/${licencia.id}/comprar-mercadopago`)
+        : await client.post(`/licencias/${licencia.id}/comprar-mercadopago`, {
+            pasarela: pasarela.value || undefined,
+          })
       if (data.init_point) {
         window.location.href = data.init_point
         return
@@ -128,6 +134,10 @@
 
     <template v-if="isAdmin">
       <h2 class="section-title">Renueva o cambia de plan</h2>
+
+      <div class="selector-wrap">
+        <SelectorPasarela v-model="pasarela" :pasarelas="pasarelas" />
+      </div>
 
       <PricingPlans :cargando="loading" :comprando="comprando" modo="licencia" @select="comprar" />
     </template>
@@ -258,6 +268,15 @@
   .section-title {
     font-size: 1.1rem;
     margin: 0 0 1rem;
+  }
+
+  .selector-wrap {
+    max-width: 560px;
+    margin: 0 0 1.25rem;
+  }
+
+  .selector-wrap:empty {
+    display: none;
   }
 
   .note {

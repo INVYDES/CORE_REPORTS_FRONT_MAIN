@@ -4,6 +4,8 @@
   import { storeToRefs } from 'pinia'
   import client from '../../api/client'
   import { getAllPages } from '../../api/paginate'
+  import SelectorPasarela from '../../components/shared/SelectorPasarela.vue'
+  import { usePasarelas } from '../../composables/usePasarelas'
   import { useToast } from 'vue-toastification'
   import {
     Building2,
@@ -367,6 +369,7 @@
 
   // Modal de Cambio de Plan
   const isPlanModalOpen = ref(false)
+  const { pasarelas, seleccionada: pasarela, actual: pasarelaActual } = usePasarelas()
   const availablePlans = ref<any[]>([])
   const buyingPlanId = ref<string | number | null>(null)
 
@@ -422,12 +425,15 @@
       const res = await client
         .post(
           plan.token ? '/licencias/comprar-mercadopago' : `/licencias/${plan.id}/comprar-mercadopago`,
-          plan.token ? { licenciaToken: plan.token } : undefined
+          {
+            licenciaToken: plan.token || undefined,
+            pasarela: esPlanGratis(plan) ? undefined : pasarela.value || undefined,
+          }
         )
         .then(r => r.data)
       const url = res?.init_point || res?.data?.init_point
       if (url) {
-        toast.info('Te llevamos a Mercado Pago para pagar con tarjeta de crédito o débito.')
+        toast.info(`Te llevamos a ${pasarelaActual.value?.nombre || 'la pasarela de pago'} para pagar.`)
         window.location.href = url
         return
       }
@@ -1114,7 +1120,11 @@
             <div>
               <h3 class="text-lg font-bold text-slate-800">Cambiar o Mejorar Plan</h3>
               <p class="text-xs text-slate-500 mt-0.5">
-                Los planes de pago se cobran en Mercado Pago con tarjeta de crédito o débito
+                {{
+                  pasarelas.length
+                    ? `Pagas con ${pasarelas.map(p => p.nombre).join(' o ')}`
+                    : 'El pago en línea no está disponible por ahora'
+                }}
               </p>
             </div>
             <button @click="isPlanModalOpen = false" class="text-slate-400 hover:text-slate-600">
@@ -1124,7 +1134,10 @@
           <div v-if="plansError || availablePlans.length === 0" class="p-6 text-sm text-slate-600">
             No se pudieron cargar los planes. Cierra esta ventana e inténtalo de nuevo.
           </div>
-          <div v-else class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div v-if="pasarelas.length > 1" class="px-6 pt-4">
+            <SelectorPasarela v-model="pasarela" :pasarelas="pasarelas" />
+          </div>
+          <div v-if="!(plansError || availablePlans.length === 0)" class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4">
             <div
               v-for="plan in availablePlans"
               :key="planKey(plan)"
@@ -1158,7 +1171,7 @@
                     ? 'Procesando...'
                     : esPlanGratis(plan)
                       ? 'Cambiar a Gratis'
-                      : 'Pagar con tarjeta'
+                      : `Pagar con ${pasarelaActual?.nombre || 'tarjeta'}`
                 }}
               </button>
             </div>

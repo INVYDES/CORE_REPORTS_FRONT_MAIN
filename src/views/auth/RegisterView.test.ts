@@ -63,6 +63,16 @@ const planes = [
   },
 ]
 
+const pasarelasHabilitadas = [
+  {
+    codigo: 'tarjeta',
+    nombre: 'Tarjeta de crédito o débito',
+    descripcion: 'Escribe los datos de tu tarjeta aquí mismo',
+  },
+  { codigo: 'mercadopago', nombre: 'Mercado Pago', descripcion: 'Tarjeta de crédito o débito' },
+  { codigo: 'paypal', nombre: 'PayPal', descripcion: 'Saldo PayPal o tarjeta' },
+]
+
 const usuario = {
   id: 1,
   dependencia_id: 1,
@@ -101,7 +111,14 @@ const payloadEnviado = () => postMock.mock.calls[0]![1] as Record<string, any>
 beforeEach(() => {
   vi.clearAllMocks()
   sessionStorage.clear()
-  getMock.mockResolvedValue({ data: { success: true, data: planes } })
+  // Cada endpoint con su respuesta: planes y formas de pago habilitadas.
+  getMock.mockImplementation((url: string) =>
+    Promise.resolve(
+      url === '/licencias/pasarelas'
+        ? { data: { success: true, data: pasarelasHabilitadas } }
+        : { data: { success: true, data: planes } }
+    )
+  )
 })
 
 describe('RegisterView', () => {
@@ -246,6 +263,47 @@ describe('RegisterView', () => {
 
     expect(wrapper.find('[data-test="pago-mp"]').exists()).toBe(false)
     expect(wrapper.find('button[type="submit"]').text()).toBe('Crear cuenta')
+  })
+
+  it('permite elegir PayPal y lo envía como pasarela', async () => {
+    const ubicacion = { href: '' }
+    vi.stubGlobal('location', ubicacion)
+    postMock.mockResolvedValue({
+      data: {
+        requiere_pago: true,
+        token: 'sesion',
+        user: usuario,
+        licencia: planes[1],
+        pago: { init_point: 'https://paypal.test/checkoutnow', pasarela: 'paypal' },
+      },
+    })
+    const wrapper = await montar()
+
+    await wrapper.find('[data-test="plan-select"]').setValue('tok-5m')
+    expect(wrapper.find('[data-test="selector-pasarela"]').exists()).toBe(true)
+    // Tres opciones: tarjeta aquí mismo, Mercado Pago y PayPal.
+    expect(wrapper.findAll('[data-test="selector-pasarela"] input[type="radio"]')).toHaveLength(3)
+    await wrapper.find('input[type="radio"][value="paypal"]').setValue(true)
+    expect(wrapper.find('[data-test="pago-mp"]').text()).toContain('PayPal')
+
+    await llenarFormulario(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(payloadEnviado().pasarela).toBe('paypal')
+    expect(ubicacion.href).toBe('https://paypal.test/checkoutnow')
+    vi.unstubAllGlobals()
+  })
+
+  it('con plan gratis no envía pasarela', async () => {
+    postMock.mockResolvedValue({ data: { requiere_pago: false, token: 's', user: usuario } })
+    const wrapper = await montar()
+
+    await llenarFormulario(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(payloadEnviado().pasarela).toBeUndefined()
   })
 
   it('usa el catálogo de respaldo si la API de planes falla', async () => {

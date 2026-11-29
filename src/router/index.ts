@@ -79,6 +79,13 @@ const router = createRouter({
       name: 'licencia-error',
       component: () => import('../views/licencias/ErrorView.vue'),
     },
+    // Pago con tarjeta (formulario seguro de Mercado Pago). Público: se llega
+    // recién registrado, a veces sin sesión.
+    {
+      path: '/licencias/pagar-tarjeta',
+      name: 'licencia-pagar-tarjeta',
+      component: () => import('../views/licencias/PagoTarjetaView.vue'),
+    },
     {
       path: '/licencias/pendiente',
       name: 'licencia-pendiente',

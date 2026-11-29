@@ -21,7 +21,40 @@
 
   const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+  // Nombre de la pasarela por la que regresó el cliente (para los textos).
+  const nombrePasarela = primerValor(route.query.pasarela) === 'paypal' ? 'PayPal' : 'Mercado Pago'
+
+  /**
+   * PayPal regresa con ?pasarela=paypal&token={orden}. El cobro se captura aquí
+   * (sin captura no se cobra nada); funciona con o sin sesión.
+   */
+  const capturarPayPal = async (ordenId: string) => {
+    sinSesion.value = !auth.isAuthenticated
+    try {
+      const { data } = await client.post('/licencias/paypal/capturar', { order_id: ordenId })
+      const status = data?.data?.status
+      estado.value =
+        status === 'aprobado' ? 'aprobado' : status === 'rechazado' ? 'error' : 'pendiente'
+      if (estado.value === 'aprobado' && auth.isAuthenticated) {
+        await auth.fetchMe()
+        toast.success('¡Pago aprobado! Tu licencia está activa.')
+      }
+    } catch {
+      estado.value = 'error'
+    }
+  }
+
   const verificar = async () => {
+    if (primerValor(route.query.pasarela) === 'paypal') {
+      const orden = primerValor(route.query.token)
+      if (!orden) {
+        estado.value = 'pendiente'
+        return
+      }
+      await capturarPayPal(orden)
+      return
+    }
+
     const rawId = route.query.payment_id || route.query.collection_id
     const paymentId = String(Array.isArray(rawId) ? rawId[0] : rawId || '').trim()
 
@@ -44,7 +77,9 @@
 
     for (let intento = 0; intento < 10; intento++) {
       try {
-        const { data } = await client.get(`/licencias/verificar-pago/${encodeURIComponent(paymentId)}`)
+        const { data } = await client.get(
+          `/licencias/verificar-pago/${encodeURIComponent(paymentId)}`
+        )
         const pago = data?.data
 
         if (pago?.approved) {
@@ -91,20 +126,22 @@
     <h1 v-else class="error-text">No pudimos confirmar el pago</h1>
 
     <p v-if="estado === 'verificando'">
-      Estamos consultando Mercado Pago. Esto puede tardar unos segundos.
+      Estamos consultando {{ nombrePasarela }}. Esto puede tardar unos segundos.
     </p>
     <p v-else-if="estado === 'aprobado' && sinSesion">
-      Recibimos tu pago y tu plan se activará en unos momentos. Inicia sesión para continuar (si
-      te enviamos un correo de verificación, confírmalo primero).
+      Recibimos tu pago y tu plan se activará en unos momentos. Inicia sesión para continuar (si te
+      enviamos un correo de verificación, confírmalo primero).
     </p>
     <p v-else-if="estado === 'aprobado'">
       Tu licencia ha sido activada. Ya puedes usar todas las funciones de CsRecords.
     </p>
     <p v-else-if="estado === 'pendiente'">
-      Mercado Pago aún no confirma el pago. Revisa tu correo o intenta de nuevo en unos minutos.
+      {{ nombrePasarela }} aún no confirma el pago. Revisa tu correo o intenta de nuevo en unos
+      minutos.
     </p>
     <p v-else>
-      El pago fue rechazado o no pudimos verificarlo. Puedes intentar con otro método desde tu licencia.
+      El pago fue rechazado o no pudimos verificarlo. Puedes intentar con otro método desde tu
+      licencia.
     </p>
 
     <div class="actions">
@@ -144,18 +181,33 @@
     margin-bottom: 1rem;
   }
 
-  .icon.ok { background: #dcfce7; color: #16a34a; }
-  .icon.pending { background: #fef3c7; color: #b45309; }
-  .icon.error { background: #ffe4e6; color: #be123c; }
+  .icon.ok {
+    background: #dcfce7;
+    color: #16a34a;
+  }
+  .icon.pending {
+    background: #fef3c7;
+    color: #b45309;
+  }
+  .icon.error {
+    background: #ffe4e6;
+    color: #be123c;
+  }
 
   h1 {
     font-size: 1.8rem;
     margin: 0 0 0.5rem;
   }
 
-  .ok-text { color: #16a34a; }
-  .pending-text { color: #b45309; }
-  .error-text { color: #be123c; }
+  .ok-text {
+    color: #16a34a;
+  }
+  .pending-text {
+    color: #b45309;
+  }
+  .error-text {
+    color: #be123c;
+  }
 
   p {
     color: #475569;
