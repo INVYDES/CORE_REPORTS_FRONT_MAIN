@@ -120,6 +120,15 @@ const router = createRouter({
       meta: { requiresAuth: false },
     },
 
+    // Panel independiente de configuraciones de plataforma (Pagos y Correo).
+    // Cuenta con autenticación propia y acceso inicial de un solo uso; no depende de SuperAdmin.
+    {
+      path: '/configuraciones',
+      name: 'platform-config',
+      component: () => import('../views/config/PlatformConfigView.vue'),
+      meta: { requiresAuth: false },
+    },
+
     {
       path: '/app',
       component: AppLayout,
