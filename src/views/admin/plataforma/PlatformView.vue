@@ -324,7 +324,12 @@
               <td class="capitalize">{{ dep.tipo_licencia === 'trial' ? 'Gratis' : dep.tipo_licencia }}</td>
               <td>{{ fmtDate(dep.fecha_expiracion) }}</td>
               <td>
-                <span class="usage">{{ dep.usuarios_count ?? 0 }} / {{ dep.limite_usuarios }}</span>
+                <span
+                  class="usage"
+                  title="Técnicos y auxiliares registrados / límite del plan (sin contar administradores)"
+                >
+                  {{ dep.usuarios_count ?? 0 }} / {{ dep.limite_usuarios }}
+                </span>
               </td>
               <td>
                 <span class="badge" :class="estadoInfo(dep).clase">
@@ -437,7 +442,7 @@
             <input v-model="editing.fecha_expiracion" type="date" />
           </label>
           <label>
-            Límite de usuarios
+            Límite de usuarios (técnicos y auxiliares)
             <input v-model.number="editing.limite_usuarios" type="number" min="1" />
           </label>
           <label>
