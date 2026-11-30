@@ -3,32 +3,6 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { useAuthStore } from './stores/authStore'
-
-const lrId = import.meta.env.VITE_LOGROCKET_ID as string | undefined
-if (lrId && lrId.trim() !== '' && lrId !== 'your-company/your-app' && lrId.includes('/')) {
-  window.addEventListener(
-    'error',
-    e => {
-      if (
-        String(e.message || '').includes('LogRocket') ||
-        String((e as any).filename || '').includes('logr-ingest.com')
-      ) {
-        e.stopImmediatePropagation()
-        e.preventDefault()
-      }
-    },
-    true
-  )
-  import('logrocket')
-    .then(({ default: LogRocket }) => {
-      try {
-        LogRocket.init(lrId)
-      } catch {
-        /* LogRocket es opcional */
-      }
-    })
-    .catch(() => {})
-}
 import VueApexCharts from 'vue3-apexcharts'
 import '@vuepic/vue-datepicker/dist/main.css'
 import './assets/styles/main.css'
