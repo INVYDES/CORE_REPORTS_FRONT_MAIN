@@ -1,7 +1,6 @@
 <script setup lang="ts">
   import { computed, onMounted, ref } from 'vue'
   import client from '../../../api/client'
-  import PagosConfigPanel from './PagosConfigPanel.vue'
   import { useToast } from 'vue-toastification'
   import {
     AlertTriangle,
@@ -398,8 +397,6 @@
         </button>
       </div>
     </section>
-
-    <PagosConfigPanel />
 
     <section v-if="resumen?.ultimos_pagos?.length" class="panel payments">
       <h2>Últimos pagos</h2>
