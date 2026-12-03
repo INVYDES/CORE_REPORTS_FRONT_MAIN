@@ -141,7 +141,7 @@
         label: 'Contrato/oc/ot',
         path: 'contracts',
         icon: FileSpreadsheet,
-        roles: [1, 2, 3, 5],
+        roles: [1, 2],
       },
 
       {

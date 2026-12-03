@@ -226,12 +226,14 @@ const router = createRouter({
           path: 'contracts',
           name: 'contracts',
           component: () => import('../views/admin/contracts/ContractListView.vue'),
+          meta: { allowedRoles: [1, 2] },
         },
 
         {
           path: 'contracts/:id',
           name: 'contract-detail',
           component: () => import('../views/admin/contracts/ContractDetailView.vue'),
+          meta: { allowedRoles: [1, 2] },
         },
 
         {
