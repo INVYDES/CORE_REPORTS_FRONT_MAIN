@@ -126,6 +126,8 @@ export function mapServicioForBackend(front: any): BackendPayload {
     fecha_vencimiento: fVenc ? toMysqlDateOnly(fVenc) : null,
     area_id: front.area_id ?? front.idSubdependencia ?? null,
     equipo_id: front.equipo_id ?? null,
+    contrato_id: front.contrato_id ?? null,
+    partida_numero: front.contrato_id ? (front.partida_numero ?? 1) : null,
     solicitante: front.solicitante || null,
     cargo: front.cargo || null,
     usuario_asignado_id: front.usuario_asignado_id ?? front.idTecnicoAsignado ?? null,

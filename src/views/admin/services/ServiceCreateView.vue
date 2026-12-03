@@ -5,6 +5,7 @@
 
   import { serviciosApi } from '../../../api/servicios'
   import { areasApi } from '../../../api/areas'
+  import { contratosApi } from '../../../api/contratos'
   import client from '../../../api/client'
   import { useToast } from 'vue-toastification'
   import IaTechRecommendations from '../../../components/ia/IaTechRecommendations.vue'
@@ -14,6 +15,7 @@
 
   const realAreas = ref<any[]>([])
   const realTechs = ref<any[]>([])
+  const realContratos = ref<any[]>([])
   const availableSubareas = computed(() => {
     if (realAreas.value.length) return realAreas.value
     return []
@@ -21,6 +23,11 @@
   const availableTechnicians = computed(() => realTechs.value)
 
   onMounted(async () => {
+    try {
+      const cRes = await contratosApi.list({ per_page: 100 })
+      const cList = cRes.data || cRes
+      realContratos.value = Array.isArray(cList) ? cList : []
+    } catch {}
     try {
       const res = await areasApi.list()
       const list = res.data || res
@@ -48,6 +55,9 @@
     solicitante: '',
     cargo: '',
     asunto: '',
+    sinContrato: false,
+    contratoId: null as number | null,
+    partidaNumero: 1 as number | null,
     prioridad: 'Media',
     prioridadApi: 'media',
     asignadoA: '' as string | number, // ahora guarda id
@@ -57,8 +67,31 @@
     descripcion: '',
   })
 
+  const selectedContrato = computed(() =>
+    realContratos.value.find((c: any) => Number(c.id) === Number(formData.value.contratoId)) || null
+  )
+  const availablePartidas = computed(() => {
+    const count = Math.max(1, Number(selectedContrato.value?.cantidad_partidas || 1))
+    return Array.from({ length: count }, (_, i) => i + 1)
+  })
+  const onContratoChange = () => {
+    formData.value.partidaNumero = 1
+  }
+  const onSinContratoChange = () => {
+    if (formData.value.sinContrato) {
+      formData.value.contratoId = null
+      formData.value.partidaNumero = null
+    } else if (!formData.value.partidaNumero) {
+      formData.value.partidaNumero = 1
+    }
+  }
+
   const submitService = async () => {
     if (isSubmitting.value) return
+    if (!formData.value.sinContrato && !formData.value.contratoId) {
+      toast.warning('Selecciona un Contrato/OC/OT y partida, o marca "Sin Contrato/OC/OT".')
+      return
+    }
     isSubmitting.value = true
     try {
       const payload: any = {
@@ -66,6 +99,8 @@
         solicitante: formData.value.solicitante,
         cargo: formData.value.cargo,
         asunto: formData.value.asunto,
+        contrato_id: formData.value.sinContrato ? null : formData.value.contratoId,
+        partida_numero: formData.value.sinContrato ? null : (formData.value.partidaNumero || 1),
         prioridad: formData.value.prioridad,
         categoria: formData.value.categoria,
         fecha_asignacion: formData.value.fechaAsignacion,
@@ -152,6 +187,39 @@
               class="fat-input"
             />
           </div>
+        </div>
+
+        <!-- Contrato / OC / OT (después de Asunto y previo a Categoría) -->
+        <div class="form-group" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px;">
+            <label style="margin: 0;">Contrato / OC / OT</label>
+            <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: #334155;">
+              <input type="checkbox" v-model="formData.sinContrato" @change="onSinContratoChange" />
+              <span>Sin Contrato/OC/OT</span>
+            </label>
+          </div>
+          <div v-if="!formData.sinContrato" class="form-grid" style="margin-bottom: 0;">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label>Contrato / OC / OT *</label>
+              <select v-model="formData.contratoId" @change="onContratoChange" required class="fat-input select-arrow">
+                <option :value="null">Selecciona un contrato / OC / OT...</option>
+                <option v-for="c in realContratos" :key="c.id" :value="c.id">
+                  {{ String(c.tipo || 'contrato').toUpperCase() }}: {{ c.numero }}{{ c.area?.nombre ? ` — ${c.area.nombre}` : '' }}
+                </option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label>Partida *</label>
+              <select v-model="formData.partidaNumero" :disabled="!formData.contratoId" required class="fat-input select-arrow">
+                <option v-for="p in availablePartidas" :key="p" :value="p">
+                  Partida {{ p }}
+                </option>
+              </select>
+            </div>
+          </div>
+          <p v-else style="margin: 0; font-size: 0.85rem; color: #64748b;">
+            Este servicio y sus reportes no quedarán vinculados a ningún contrato.
+          </p>
         </div>
 
         <div class="form-group">

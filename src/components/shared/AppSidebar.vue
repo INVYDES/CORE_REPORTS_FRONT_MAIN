@@ -17,6 +17,7 @@
     FilePlus2,
     CalendarDays,
     ShieldCheck,
+    FileSpreadsheet,
   } from 'lucide-vue-next'
 
   const authStore = useAuthStore()
@@ -63,6 +64,7 @@
     'report-detail': 'reports',
     'report-survey': 'reports',
     'service-detail': 'schedule-list',
+    'contract-detail': 'contracts',
   }
   const isActive = (item: { path: string }) => {
     const name = route.name ? String(route.name) : ''
@@ -133,6 +135,13 @@
         path: 'schedule-manager',
         icon: CalendarPlus,
         roles: [1, 2],
+      },
+
+      {
+        label: 'Contrato/oc/ot',
+        path: 'contracts',
+        icon: FileSpreadsheet,
+        roles: [1, 2, 3, 5],
       },
 
       {

@@ -223,6 +223,18 @@ const router = createRouter({
         },
 
         {
+          path: 'contracts',
+          name: 'contracts',
+          component: () => import('../views/admin/contracts/ContractListView.vue'),
+        },
+
+        {
+          path: 'contracts/:id',
+          name: 'contract-detail',
+          component: () => import('../views/admin/contracts/ContractDetailView.vue'),
+        },
+
+        {
           path: 'analysis',
           name: 'analysis',
           component: () => import('../views/admin/AnalysisView.vue'),

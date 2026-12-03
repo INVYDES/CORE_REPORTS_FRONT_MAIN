@@ -11,6 +11,7 @@
     AlertCircle,
   } from 'lucide-vue-next'
   import client from '../../../api/client'
+  import { contratosApi } from '../../../api/contratos'
   import { getAllPages } from '../../../api/paginate'
   import {
     formatLocalDateOnly,
@@ -99,6 +100,9 @@
       estatusRaw: effectiveRawStatus,
       prioridadRaw: raw.prioridad || 'media',
       areaId: raw.area_id ?? null,
+      contratoId: raw.contrato_id ?? null,
+      partidaNumero: raw.partida_numero ?? null,
+      contrato: raw.contrato ?? null,
       estatus: statusLabel(effectiveRawStatus),
       prioridad: priorityLabel(raw.prioridad),
       asignadoA: raw.asignado
@@ -122,13 +126,51 @@
     }
   }
 
+  const contratosList = ref<any[]>([])
+  const selectedContratoId = ref<number | ''>('')
+  const selectedPartidaNumero = ref<number>(1)
+  const savingContrato = ref(false)
+  const selectedContratoObj = computed(() =>
+    contratosList.value.find((c: any) => Number(c.id) === Number(selectedContratoId.value)) || null
+  )
+  const availablePartidas = computed(() => {
+    const count = Math.max(1, Number(selectedContratoObj.value?.cantidad_partidas || 1))
+    return Array.from({ length: count }, (_, i) => i + 1)
+  })
+  const syncContratoSelection = () => {
+    selectedContratoId.value = service.value?.contratoId ? Number(service.value.contratoId) : ''
+    selectedPartidaNumero.value = service.value?.partidaNumero ? Number(service.value.partidaNumero) : 1
+  }
+  const assignContrato = async () => {
+    if (!service.value || savingContrato.value) return
+    savingContrato.value = true
+    try {
+      const cid = selectedContratoId.value === '' ? null : Number(selectedContratoId.value)
+      const pnum = cid ? Number(selectedPartidaNumero.value || 1) : null
+      const res = await contratosApi.asignarServicio(serviceId, cid, pnum)
+      applyService(res.data || res)
+      syncContratoSelection()
+      toast.success(cid ? 'Contrato y partida asignados al servicio' : 'Servicio marcado Sin Contrato/OC/OT')
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'No se pudo asignar el contrato')
+    } finally {
+      savingContrato.value = false
+    }
+  }
+
   onMounted(async () => {
     try {
       const res = await client.get(`/servicios/${serviceId}`).then(r => r.data)
       applyService(res.data || res)
+      syncContratoSelection()
     } catch {
       service.value = null
     }
+    try {
+      const cRes = await contratosApi.list({ per_page: 100 })
+      const cList = cRes.data || cRes
+      contratosList.value = Array.isArray(cList) ? cList : []
+    } catch {}
     try {
       const res = await client.get('/tecnicos').then(r => r.data)
       const list = res.data || res || []
@@ -446,6 +488,19 @@
                 >
               </div>
             </div>
+
+            <div class="divider"></div>
+
+            <div class="meta-section">
+              <h3>Contrato / OC / OT</h3>
+              <div class="date-info">
+                <span v-if="service.contrato">
+                  <strong>{{ String(service.contrato.tipo || 'contrato').toUpperCase() }} {{ service.contrato.numero }}</strong>
+                  — Partida {{ service.partidaNumero || 1 }}
+                </span>
+                <span v-else style="color: #64748b;">Sin Contrato/OC/OT</span>
+              </div>
+            </div>
           </div>
 
           <!--Reasignar servicio/card: oculto cuando el servicio ya está finalizado/realizado-->
@@ -483,6 +538,40 @@
               "
             >
               Confirmar Asignación
+            </button>
+          </div>
+
+          <!-- Asignar o reasignar Contrato / OC / OT -->
+          <div
+            v-if="currentUser?.rol === 1 || currentUser?.rol === 2"
+            class="card assignment-card"
+            style="margin-top: 1rem;"
+          >
+            <h3>{{ service.contratoId ? 'Cambiar Contrato / OC / OT' : 'Asignar Contrato / OC / OT' }}</h3>
+            <select
+              v-model="selectedContratoId"
+              class="custom-select"
+              @change="selectedPartidaNumero = 1"
+            >
+              <option value="">Sin Contrato/OC/OT</option>
+              <option v-for="c in contratosList" :key="c.id" :value="c.id">
+                {{ String(c.tipo || 'contrato').toUpperCase() }}: {{ c.numero }}{{ c.area?.nombre ? ` (${c.area.nombre})` : '' }}
+              </option>
+            </select>
+            <select
+              v-if="selectedContratoId !== ''"
+              v-model="selectedPartidaNumero"
+              class="custom-select"
+              style="margin-top: 0.5rem;"
+            >
+              <option v-for="p in availablePartidas" :key="p" :value="p">Partida {{ p }}</option>
+            </select>
+            <button
+              class="btn-action mt-2"
+              @click="assignContrato"
+              :disabled="savingContrato"
+            >
+              {{ savingContrato ? 'Guardando...' : 'Guardar Contrato' }}
             </button>
           </div>
         </div>
