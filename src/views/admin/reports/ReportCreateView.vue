@@ -41,6 +41,7 @@
   const formData = reactive({
     tipoReporte: 'Ticket',
     origenDatosId: null as number | null,
+    reporteOrigenId: null as number | null,
     categoria: 'Mantenimiento Correctivo' as
       | 'Mantenimiento Preventivo'
       | 'Mantenimiento Correctivo'
@@ -236,6 +237,22 @@
     if (qOrigenId > 0) {
       formData.origenDatosId = qOrigenId
     }
+    const qReporteOrigen = Number(route.query.reporteOrigenId || 0)
+    if (qReporteOrigen > 0 && qTipo === 'Libre') {
+      formData.reporteOrigenId = qReporteOrigen
+      try {
+        const r = await client.get(`/reportes/${qReporteOrigen}`).then(res => res.data?.data || res.data)
+        followUpInfo.value = `Seguimiento del reporte ${r.folio}`
+        if (r.area_id) formData.idSubdependencia = Number(r.area_id)
+        const cat = r.categoria ? CATEGORIA_MAP[r.categoria] : undefined
+        if (cat) formData.categoria = cat
+      } catch {
+        /* no-op */
+      }
+    }
+    if (formData.origenDatosId && qTipo !== 'Libre') {
+      followUpInfo.value = 'Reporte de seguimiento: se agregará a la cadena de reportes de este registro'
+    }
 
     try {
       const res = await areasApi.list()
@@ -298,6 +315,7 @@
     }
   })
 
+  const followUpInfo = ref('')
   const availableTicketsReal = ref<any[]>([])
   const availableServicesReal = ref<any[]>([])
   const availableTechniciansReal = ref<any[]>([])
@@ -389,7 +407,7 @@
           if (Number(t.id) === Number(formData.origenDatosId)) return true
           // Exclude already closed tickets from creation list
           const st = String(t.estatus || '').toLowerCase()
-          if (st === 'cerrado') return false
+          if (st === 'cerrado' || st === 'resuelto') return false
           return currentUser.value?.rol === 3 ? Number(t.usuario_asignado_id) === Number(uid) : true
         })
         .map((t: any) => ({
@@ -602,6 +620,10 @@
       >
         ×
       </button>
+    </div>
+
+    <div v-if="followUpInfo" style="margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 0.9rem;">
+      ➕ {{ followUpInfo }}
     </div>
 
     <form class="report-form" @submit.prevent>

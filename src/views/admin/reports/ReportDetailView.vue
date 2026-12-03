@@ -7,7 +7,7 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;')
-  import { ref, onMounted, reactive, computed, watch } from 'vue'
+  import { ref, onMounted, computed, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { useToast } from 'vue-toastification'
   import {
@@ -30,19 +30,15 @@
   import { getAllPages } from '../../../api/paginate'
   import { downloadBlob } from '../../../utils/download'
   import {
-    packReportDesarrollo,
     unpackReportDesarrollo,
     formatLocalDateTime,
     formatLocalDateShort,
     parseLocalDate,
-    toInputDatetimeLocal,
     calcNetHoursText,
     calcDragHoursText,
     type ReportExtraMeta,
   } from '../../../utils/reportMeta'
-  import { toMysqlDatetime } from '../../../api/mapper'
-  import { Upload, Trash2, Plus, Pencil } from 'lucide-vue-next'
-  import EvidenceImageEditorModal from '../../../components/shared/EvidenceImageEditorModal.vue'
+  import { Plus } from 'lucide-vue-next'
 
   // Pinia store
   import { useAuthStore } from '../../../stores/authStore'
@@ -198,8 +194,65 @@
         .filter((ev: any) => ev.url),
       historialModificaciones: [],
       estatusReporte: estatusLabel(raw.estatus),
+      estatusRaw: String(raw.estatus || ''),
+      tipoRaw: String(raw.tipo || ''),
+      ticketId: raw.ticket_id ?? null,
+      servicioId: raw.servicio_id ?? null,
+      reporteOrigenId: raw.reporte_origen_id ?? null,
+    }
+    trazabilidad.value = {
+      reportes: Array.isArray(raw.reportes_relacionados) ? raw.reportes_relacionados : [],
+      cerrada: Boolean(raw.incidencia_cerrada),
+      secuencia: Number(raw.secuencia || 0),
     }
   }
+
+  // -- Trazabilidad: cadena de reportes de una misma incidencia / servicio --
+  const trazabilidad = ref<{ reportes: any[]; cerrada: boolean; secuencia: number }>({
+    reportes: [],
+    cerrada: false,
+    secuencia: 0,
+  })
+  const canCreateFollowUp = computed(() => {
+    const rol = Number((currentUser.value as any)?.rol)
+    return (
+      (rol === 3 || rol === 5) &&
+      !trazabilidad.value.cerrada &&
+      report.value?.estatusRaw !== 'finalizado' &&
+      report.value?.estatusRaw !== 'descartado'
+    )
+  })
+  const originRouteName = computed(() =>
+    report.value?.ticketId ? 'ticket-detail' : report.value?.servicioId ? 'service-detail' : null
+  )
+  const goToOrigin = () => {
+    if (!originRouteName.value) return
+    router.push({
+      name: originRouteName.value,
+      params: { id: report.value.ticketId ?? report.value.servicioId },
+    })
+  }
+  const goToRelated = (id: number) => {
+    if (Number(id) === Number(reportId)) return
+    router.push({ name: 'report-detail', params: { id } })
+  }
+  const createFollowUp = () => {
+    if (!report.value) return
+    const query: Record<string, string> = {}
+    if (report.value.ticketId) {
+      query.tipo = 'Ticket'
+      query.origenId = String(report.value.ticketId)
+    } else if (report.value.servicioId) {
+      query.tipo = 'Servicio Programado'
+      query.origenId = String(report.value.servicioId)
+    } else {
+      query.tipo = 'Libre'
+      query.reporteOrigenId = String(report.value.reporteOrigenId || report.value.id)
+    }
+    router.push({ name: 'reports-new', query })
+  }
+  const statusChainLabel = (st: string) =>
+    st === 'finalizado' ? 'FINALIZADO — CIERRE' : st === 'descartado' ? 'DESCARTADO' : 'TRABAJO PARCIAL'
 
   const loadReport = async () => {
     try {
@@ -327,336 +380,6 @@
     return paragraphs.length > 0 ? paragraphs : [String(raw).trim()]
   }
 
-  // -- Full Edit Modal Logic (#13) --
-  const showEditModal = ref(false)
-  const isSavingEdit = ref(false)
-  const editFileInput = ref<HTMLInputElement | null>(null)
-  const editNewFiles = ref<File[]>([])
-
-  const availableTechniciansForEdit = computed(() =>
-    users.value.filter((x: any) => [1, 3].includes(Number(x.rol)))
-  )
-
-  const editForm = reactive({
-    categoria: 'Mantenimiento Correctivo',
-    esRetrabajo: false,
-    esEnTercero: false,
-    idSubdependencia: null as number | null,
-    responsableTexto: '',
-    cargoTexto: '',
-    ejecutoresIds: [] as number[],
-    horaSalidaBase: '',
-    horaLlegadaSitio: '',
-    fechaHoraInicio: '',
-    fechaHoraFin: '',
-    horaRegresoABase: '',
-    fallaReportada: '',
-    desarrolloActividades: '',
-    conclusionTrabajo: '',
-    estatusReporte: 'Abierto / Trabajo Parcial',
-    materiales: [] as Array<{ idItem: number; material: string; cantidad: number; unidad: string }>,
-    evidenciaFotografica: [] as Array<{
-      id?: number
-      url: string
-      comentario: string
-      tipoArchivo: string
-      nombre: string
-      isNew?: boolean
-      fileIndex?: number
-    }>,
-  })
-
-  const editTotalHours = computed(() =>
-    calcNetHoursText(editForm.fechaHoraInicio, editForm.fechaHoraFin)
-  )
-
-  const editDragHours = computed(() => {
-    if (!editForm.esEnTercero) return '0h 0m'
-    return calcDragHoursText(
-      editForm.horaSalidaBase,
-      editForm.horaLlegadaSitio,
-      editForm.fechaHoraFin,
-      editForm.horaRegresoABase
-    )
-  })
-
-  watch(
-    () => editForm.esEnTercero,
-    val => {
-      if (!val) {
-        editForm.horaSalidaBase = ''
-        editForm.horaLlegadaSitio = ''
-        editForm.horaRegresoABase = ''
-      }
-    }
-  )
-
-  const addEditEjecutor = () => {
-    if (editForm.ejecutoresIds.length < 4) {
-      editForm.ejecutoresIds.push(0)
-    }
-  }
-
-  const removeEditEjecutor = (idx: number) => {
-    editForm.ejecutoresIds.splice(idx, 1)
-  }
-
-  const addEditMaterialRow = () => {
-    editForm.materiales.push({
-      idItem: editForm.materiales.length + 1,
-      material: '',
-      cantidad: 1,
-      unidad: 'Pieza',
-    })
-  }
-
-  const removeEditMaterialRow = (idx: number) => {
-    editForm.materiales.splice(idx, 1)
-    editForm.materiales.forEach((m, i) => {
-      m.idItem = i + 1
-    })
-  }
-
-  const triggerEditFileInput = () => editFileInput.value?.click()
-
-  const onEditFileChange = (event: Event) => {
-    const input = event.target as HTMLInputElement
-    if (!input.files) return
-    const remaining = 20 - editForm.evidenciaFotografica.length
-    if (remaining <= 0) {
-      toast.warning('Máximo 20 evidencias por reporte.')
-      input.value = ''
-      return
-    }
-    const filesToAdd = Array.from(input.files).slice(0, remaining)
-    for (const file of filesToAdd) {
-      const ext = (file.name.split('.').pop() || '').toLowerCase()
-      const isImg =
-        file.type.startsWith('image/') ||
-        ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(ext)
-      const blobUrl = isImg ? URL.createObjectURL(file) : ''
-      const fileIdx = editNewFiles.value.length
-      editNewFiles.value.push(file)
-      editForm.evidenciaFotografica.push({
-        url: blobUrl,
-        comentario: '',
-        tipoArchivo: file.type || ext,
-        nombre: file.name,
-        isNew: true,
-        fileIndex: fileIdx,
-      })
-    }
-    input.value = ''
-  }
-
-  const removeEditEvidence = (idx: number) => {
-    const item = editForm.evidenciaFotografica[idx]
-    if (item && item.url && item.url.startsWith('blob:')) {
-      URL.revokeObjectURL(item.url)
-    }
-    editForm.evidenciaFotografica.splice(idx, 1)
-  }
-
-  const showEditImageEditor = ref(false)
-  const editingImageIndex = ref<number | null>(null)
-  const editingImageSrc = ref('')
-  const editingImageName = ref('')
-
-  const openEditImageEditor = (idx: number) => {
-    const item = editForm.evidenciaFotografica[idx]
-    if (!item || !item.url) return
-    editingImageIndex.value = idx
-    editingImageSrc.value = item.url
-    editingImageName.value = item.nombre || `evidencia-${idx + 1}.jpg`
-    showEditImageEditor.value = true
-  }
-
-  const onEditImageSaved = ({ file, blobUrl }: { file: File; blobUrl: string }) => {
-    const idx = editingImageIndex.value
-    if (idx === null) return
-    const item = editForm.evidenciaFotografica[idx]
-    if (!item) return
-    if (item.url && item.url.startsWith('blob:')) {
-      URL.revokeObjectURL(item.url)
-    }
-    item.url = blobUrl
-    item.nombre = file.name
-    item.tipoArchivo = file.type
-    if (item.isNew && item.fileIndex !== undefined) {
-      editNewFiles.value[item.fileIndex] = file
-    } else {
-      const fileIdx = editNewFiles.value.length
-      editNewFiles.value.push(file)
-      item.isNew = true
-      item.fileIndex = fileIdx
-      delete item.id
-    }
-    toast.success('Imagen editada lista para guardar')
-  }
-
-  const openEditModal = () => {
-    if (!report.value) return
-    editNewFiles.value = []
-    editForm.categoria = report.value.categoria || 'Mantenimiento Correctivo'
-    editForm.esRetrabajo = !!report.value.esRetrabajo
-    editForm.idSubdependencia = report.value.idSubdependencia ?? null
-    editForm.responsableTexto =
-      report.value.responsableTexto || displayResponsableNombre.value || ''
-    editForm.cargoTexto =
-      report.value.cargoTexto ||
-      (displayResponsableCargo.value !== '---' ? displayResponsableCargo.value : '')
-    editForm.ejecutoresIds =
-      Array.isArray(report.value.ejecutoresIds) && report.value.ejecutoresIds.length > 0
-        ? [...report.value.ejecutoresIds]
-        : (report.value.creadoPor ? [Number(report.value.creadoPor)] : [])
-    editForm.esEnTercero = !!report.value.esEnTercero
-    editForm.horaSalidaBase = report.value.esEnTercero
-      ? toInputDatetimeLocal(report.value.horaSalidaBase)
-      : ''
-    editForm.horaLlegadaSitio = report.value.esEnTercero
-      ? toInputDatetimeLocal(report.value.horaLlegadaSitio)
-      : ''
-    editForm.fechaHoraInicio = toInputDatetimeLocal(report.value.fechaHoraInicio)
-    editForm.fechaHoraFin = toInputDatetimeLocal(report.value.fechaHoraFin)
-    editForm.horaRegresoABase = report.value.esEnTercero
-      ? toInputDatetimeLocal(report.value.horaRegresoABase)
-      : ''
-    editForm.fallaReportada = report.value.fallaReportada || ''
-    editForm.desarrolloActividades = report.value.desarrolloActividades || ''
-    editForm.conclusionTrabajo = report.value.conclusionTrabajo || ''
-    editForm.estatusReporte = report.value.estatusReporte || 'Abierto / Trabajo Parcial'
-    editForm.materiales = (report.value.materiales || []).map((m: any, idx: number) => ({
-      idItem: idx + 1,
-      material: m.material || '',
-      cantidad: Number(m.cantidad) || 1,
-      unidad: m.unidad || 'Pieza',
-    }))
-    editForm.evidenciaFotografica = (report.value.evidenciaFotografica || []).map((ev: any) => ({
-      id: ev.id,
-      url: ev.url,
-      comentario: ev.comentario || '',
-      tipoArchivo: ev.tipoArchivo || '',
-      nombre: ev.nombre || '',
-      isNew: false,
-    }))
-    showEditModal.value = true
-  }
-
-  const saveReportEdit = async () => {
-    if (!report.value || !currentUser.value || isSavingEdit.value) return
-    if (!editForm.fechaHoraInicio || !editForm.fechaHoraFin) {
-      toast.error('Las horas de inicio y fin de trabajo son obligatorias.')
-      return
-    }
-    const rawEstatus =
-      (
-        {
-          'Cerrado / Trabajo Finalizado': 'finalizado',
-          'Abierto / Trabajo Parcial': 'parcial',
-          'Descartado / Cancelado': 'descartado',
-        } as any
-      )[editForm.estatusReporte] || 'parcial'
-
-    if (editForm.esEnTercero && rawEstatus === 'finalizado' && !editForm.horaRegresoABase) {
-      toast.error('La hora de regreso a base es obligatoria al cerrar (finalizar) en instalaciones de un tercero.')
-      return
-    }
-
-    const rawCategoria =
-      (
-        {
-          'Mantenimiento Preventivo': 'preventivo',
-          'Mantenimiento Correctivo': 'correctivo',
-          Instalación: 'instalacion',
-          Mejora: 'mejora',
-          Diagnóstico: 'diagnostico',
-        } as any
-      )[editForm.categoria] || 'correctivo'
-
-    const materialesLimpios = editForm.materiales
-      .filter(m => m && String(m.material || '').trim() !== '')
-      .map((m, idx) => ({
-        idItem: idx + 1,
-        material: String(m.material).trim(),
-        cantidad: Number(m.cantidad) || 1,
-        unidad: String(m.unidad || 'Pieza'),
-      }))
-
-    const evidenciaComentarios = editForm.evidenciaFotografica.map(ev =>
-      String(ev.comentario || '').trim()
-    )
-
-    const updatedMeta: ReportExtraMeta = {
-      ...reportExtraMeta.value,
-      conclusion: String(editForm.conclusionTrabajo || '').trim() || undefined,
-      responsable: String(editForm.responsableTexto || '').trim() || undefined,
-      cargo: String(editForm.cargoTexto || '').trim() || undefined,
-      esEnTercero: !!editForm.esEnTercero,
-      falla: String(editForm.fallaReportada || '').trim() || undefined,
-      fallaLibre: String(editForm.fallaReportada || '').trim() || undefined,
-      materiales: materialesLimpios,
-      evidenciaComentarios,
-    }
-
-    const packedDesarrollo = packReportDesarrollo(editForm.desarrolloActividades, updatedMeta)
-    const cleanEjecutores = editForm.ejecutoresIds.filter(id => id && Number(id) > 0)
-    const keepEvidenciaIds = editForm.evidenciaFotografica
-      .filter(ev => !ev.isNew && ev.id)
-      .map(ev => Number(ev.id))
-    const newFilesToUpload = editForm.evidenciaFotografica
-      .filter(ev => ev.isNew && ev.fileIndex !== undefined)
-      .map(ev => editNewFiles.value[ev.fileIndex!])
-      .filter((f): f is File => Boolean(f))
-
-    isSavingEdit.value = true
-    try {
-      const fd = new FormData()
-      fd.append('_method', 'PUT')
-      fd.append('categoria', rawCategoria)
-      fd.append('estatus', rawEstatus)
-      fd.append('es_retrabajo', editForm.esRetrabajo ? '1' : '0')
-      if (editForm.idSubdependencia) {
-        fd.append('area_id', String(editForm.idSubdependencia))
-      }
-      const fInicio = toMysqlDatetime(editForm.fechaHoraInicio)
-      const fFin = toMysqlDatetime(editForm.fechaHoraFin)
-      const hSalida = editForm.esEnTercero ? toMysqlDatetime(editForm.horaSalidaBase) : null
-      const hLlegada = editForm.esEnTercero ? toMysqlDatetime(editForm.horaLlegadaSitio) : null
-      const hRegreso = editForm.esEnTercero ? toMysqlDatetime(editForm.horaRegresoABase) : null
-      if (fInicio) fd.append('fecha_inicio', fInicio)
-      if (fFin) fd.append('fecha_fin', fFin)
-      fd.append('hora_salida', hSalida || '')
-      fd.append('hora_llegada', hLlegada || '')
-      fd.append('hora_regreso', hRegreso || '')
-      fd.append('desarrollo', packedDesarrollo)
-
-      fd.append('sync_ejecutores', '1')
-      cleanEjecutores.forEach(uid => fd.append('ejecutores[]', String(uid)))
-
-      fd.append('sync_evidencias', '1')
-      keepEvidenciaIds.forEach(eid => fd.append('keep_evidencias[]', String(eid)))
-      newFilesToUpload.forEach(file => fd.append('evidencias[]', file))
-
-      const res = await client.post(`/reportes/${report.value.idReporte}`, fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-      const updatedRaw = res.data?.data || res.data
-      if (updatedRaw && updatedRaw.id) {
-        applyReport(updatedRaw)
-      } else {
-        await loadReport()
-      }
-
-      toast.success('Reporte actualizado correctamente')
-      showEditModal.value = false
-    } catch (e: any) {
-      toast.error(
-        e?.response?.data?.message || 'No se pudo guardar el reporte. Intenta de nuevo.'
-      )
-    } finally {
-      isSavingEdit.value = false
-    }
-  }
 
 
 
@@ -1195,12 +918,6 @@
     printWindow.document.close()
   }
 
-  const canEditReport = computed(() => {
-    if (!report.value || !currentUser.value) return false
-    const uid = Number((currentUser.value as any).id ?? (currentUser.value as any).idUsuario)
-    return Number(report.value.creadoPor) === uid
-  })
-
   const exportPDF = async () => {
     if (!report.value || isDownloading.value) return
     isDownloading.value = true
@@ -1553,12 +1270,13 @@
                 <span v-if="isDownloading">⏳ Generando...</span>
                 <span v-else>⬇️ Descargar PDF</span>
               </button>
+              <button v-if="canCreateFollowUp" class="btn-primary" title="El trabajo fue parcial: genera el siguiente reporte hasta cerrar la incidencia" @click="createFollowUp">
+                <Plus :size="16" />
+                <span>Generar Reporte de Seguimiento</span>
+              </button>
               <button v-if="ENABLE_EMAIL_FEATURE" class="btn-secondary" @click="openEmailModal" title="Enviar reporte en PDF por correo electrónico">
                 <Mail :size="16" />
                 <span>Enviar por Correo</span>
-              </button>
-              <button v-if="canEditReport" class="btn-secondary" @click="openEditModal">
-                Editar Reporte
               </button>
             </div>
           </div>
@@ -1613,6 +1331,33 @@
               <div class="name">{{ areaName }}</div>
             </div>
           </div>
+        </div>
+
+        <!-- Trazabilidad -->
+        <div v-if="trazabilidad.reportes.length > 0" class="card trace-card" data-html2canvas-ignore="true">
+          <div class="trace-head">
+            <h3>Trazabilidad de reportes ({{ trazabilidad.reportes.length }})</h3>
+            <span class="status-pill" :class="trazabilidad.cerrada ? 'pill-success' : 'pill-warning'">
+              {{ trazabilidad.cerrada ? 'INCIDENCIA / SERVICIO CERRADO' : 'EN PROCESO' }}
+            </span>
+            <button v-if="originRouteName" class="btn-secondary" @click="goToOrigin">
+              Ver {{ report.ticketId ? 'ticket' : 'servicio' }} {{ report.originFolio }}
+            </button>
+          </div>
+          <ol class="trace-list">
+            <li
+              v-for="r in trazabilidad.reportes"
+              :key="r.id"
+              :class="{ 'trace-current': Number(r.id) === Number(reportId) }"
+              @click="goToRelated(r.id)"
+            >
+              <strong>Reporte #{{ r.secuencia }}</strong>
+              <span>{{ r.folio }}</span>
+              <span>{{ formatDate(r.fecha_inicio) }}</span>
+              <span>{{ r.creador || '—' }}</span>
+              <span class="trace-status" :class="r.estatus === 'finalizado' ? 'ok' : 'warn'">{{ statusChainLabel(r.estatus) }}</span>
+            </li>
+          </ol>
         </div>
 
         <!-- Report grid -->
@@ -1866,368 +1611,6 @@
         <button @click="goBack" class="btn-back mt-4">Regresar a la lista</button>
       </div>
 
-      <!-- Full Edit Modal Overlay (#13) -->
-      <div v-if="showEditModal" class="modal-overlay">
-        <div class="modal-content modal-content-wide">
-          <header class="modal-header">
-            <h2>Editar Reporte Técnico ({{ report?.folio }})</h2>
-            <button class="btn-close" @click="showEditModal = false">&times;</button>
-          </header>
-          <div class="modal-body modal-body-scroll">
-            <!-- Sección 1: Categoría y Retrabajo -->
-            <div class="edit-section">
-              <h3 class="edit-section-title">Sección 1 — Tipo y Categoría</h3>
-              <div class="grid-3-cols">
-                <div class="form-group">
-                  <label>Tipo de reporte</label>
-                  <input
-                    type="text"
-                    :value="report?.tipoReporte"
-                    disabled
-                    class="form-control bg-disabled"
-                  />
-                </div>
-                <div class="form-group">
-                  <label>Categoría del trabajo *</label>
-                  <select v-model="editForm.categoria" class="form-control">
-                    <option value="Mantenimiento Preventivo">Mantenimiento Preventivo</option>
-                    <option value="Mantenimiento Correctivo">Mantenimiento Correctivo</option>
-                    <option value="Instalación">Instalación</option>
-                    <option value="Mejora">Mejora</option>
-                    <option value="Diagnóstico">Diagnóstico</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>¿Es retrabajo?</label>
-                  <select v-model="editForm.esRetrabajo" class="form-control">
-                    <option :value="false">No</option>
-                    <option :value="true">Sí</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <!-- Sección 2: Ubicación y Responsable -->
-            <div class="edit-section">
-              <h3 class="edit-section-title">Sección 2 — Ubicación y Responsable</h3>
-              <div class="grid-3-cols">
-                <div class="form-group">
-                  <label>Área / Subdependencia</label>
-                  <select v-model="editForm.idSubdependencia" class="form-control">
-                    <option :value="null">Sin área específica</option>
-                    <option v-for="a in areas" :key="a.id" :value="a.id">
-                      {{ a.nombre }}
-                    </option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>Responsable *</label>
-                  <input
-                    type="text"
-                    v-model="editForm.responsableTexto"
-                    placeholder="Nombre del responsable..."
-                    class="form-control"
-                  />
-                </div>
-                <div class="form-group">
-                  <label>Cargo del responsable</label>
-                  <input
-                    type="text"
-                    v-model="editForm.cargoTexto"
-                    placeholder="Ej. Jefe de Mantenimiento"
-                    class="form-control"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- Sección 3: Personal Ejecutor -->
-            <div class="edit-section">
-              <div class="edit-section-header-row">
-                <h3 class="edit-section-title">Sección 3 — Personal Ejecutor (máx 4)</h3>
-                <button
-                  type="button"
-                  class="btn-add-small"
-                  @click="addEditEjecutor"
-                  v-if="editForm.ejecutoresIds.length < 4"
-                >
-                  <Plus :size="14" /> Agregar ejecutor
-                </button>
-              </div>
-              <div v-if="editForm.ejecutoresIds.length === 0" class="empty-hint">
-                No hay ejecutores adicionales seleccionados.
-              </div>
-              <div
-                v-for="(_, index) in editForm.ejecutoresIds"
-                :key="index"
-                class="dynamic-row"
-              >
-                <select v-model="editForm.ejecutoresIds[index]" class="form-control">
-                  <option :value="0" disabled>Selecciona un técnico...</option>
-                  <option
-                    v-for="tech in availableTechniciansForEdit"
-                    :key="tech.id"
-                    :value="tech.id"
-                  >
-                    {{ tech.nombre }} {{ tech.apellidos }} ({{ tech.numero_empleado || 'S/N' }})
-                  </option>
-                </select>
-                <button
-                  type="button"
-                  class="btn-remove-small"
-                  @click="removeEditEjecutor(index)"
-                  title="Quitar ejecutor"
-                >
-                  <Trash2 :size="15" />
-                </button>
-              </div>
-            </div>
-
-            <!-- Sección 4: Generales y Tiempos -->
-            <div class="edit-section">
-              <h3 class="edit-section-title">Sección 4 — Generales y Tiempos</h3>
-              <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 14px">
-                <input
-                  id="editEsEnTercero"
-                  v-model="editForm.esEnTercero"
-                  type="checkbox"
-                  style="width: 16px; height: 16px; cursor: pointer"
-                />
-                <label
-                  for="editEsEnTercero"
-                  style="margin: 0; font-weight: 500; cursor: pointer; color: #334155"
-                >
-                  ¿Las actividades son en instalaciones del cliente o un tercero?
-                </label>
-              </div>
-              <div class="grid-3-cols">
-                <div v-if="editForm.esEnTercero" class="form-group">
-                  <label>Hora de salida base</label>
-                  <input
-                    v-model="editForm.horaSalidaBase"
-                    type="datetime-local"
-                    class="form-control"
-                  />
-                </div>
-                <div v-if="editForm.esEnTercero" class="form-group">
-                  <label>Hora de llegada a sitio</label>
-                  <input
-                    v-model="editForm.horaLlegadaSitio"
-                    type="datetime-local"
-                    class="form-control"
-                  />
-                </div>
-                <div class="form-group">
-                  <label>Hora de inicio trabajo *</label>
-                  <input
-                    v-model="editForm.fechaHoraInicio"
-                    type="datetime-local"
-                    class="form-control"
-                  />
-                </div>
-                <div class="form-group">
-                  <label>Hora de fin trabajo *</label>
-                  <input
-                    v-model="editForm.fechaHoraFin"
-                    type="datetime-local"
-                    class="form-control"
-                  />
-                </div>
-                <div v-if="editForm.esEnTercero" class="form-group">
-                  <label>Hora de regreso a base *</label>
-                  <input
-                    v-model="editForm.horaRegresoABase"
-                    type="datetime-local"
-                    class="form-control"
-                  />
-                </div>
-                <div class="form-group">
-                  <label>Horas de trabajo neto</label>
-                  <div class="net-hours-badge">{{ editTotalHours }}</div>
-                </div>
-                <div v-if="editForm.esEnTercero" class="form-group">
-                  <label>Tiempo de arrastre</label>
-                  <div class="net-hours-badge">{{ editDragHours }}</div>
-                </div>
-              </div>
-
-              <div class="form-group mt-3">
-                <label>Descripción de la falla reportada</label>
-                <textarea
-                  v-model="editForm.fallaReportada"
-                  rows="2"
-                  class="form-control"
-                  placeholder="Describe la falla reportada..."
-                ></textarea>
-              </div>
-
-              <div class="form-group mt-3">
-                <label>Desarrollo de las actividades *</label>
-                <textarea
-                  v-model="editForm.desarrolloActividades"
-                  rows="4"
-                  class="form-control"
-                  placeholder="Describe detalladamente las actividades realizadas..."
-                ></textarea>
-              </div>
-            </div>
-
-            <!-- Sección 5: Materiales, Evidencias y Conclusión -->
-            <div class="edit-section">
-              <div class="edit-section-header-row">
-                <h3 class="edit-section-title">Sección 5 — Materiales Utilizados</h3>
-                <button type="button" class="btn-add-small" @click="addEditMaterialRow">
-                  <Plus :size="14" /> Agregar material
-                </button>
-              </div>
-              <div v-if="editForm.materiales.length === 0" class="empty-hint">
-                No se han agregado materiales. Haz clic en "Agregar material" si utilizaste refacciones.
-              </div>
-              <div
-                v-for="(item, index) in editForm.materiales"
-                :key="index"
-                class="material-edit-row"
-              >
-                <span class="mat-idx">#{{ index + 1 }}</span>
-                <input
-                  type="text"
-                  v-model="item.material"
-                  placeholder="Descripción del material..."
-                  class="form-control"
-                />
-                <input
-                  type="number"
-                  v-model.number="item.cantidad"
-                  min="1"
-                  class="form-control mat-qty-input"
-                />
-                <select v-model="item.unidad" class="form-control mat-unit-select">
-                  <option value="Pieza">Pieza</option>
-                  <option value="Metro">Metro</option>
-                  <option value="Litro">Litro</option>
-                  <option value="Kilo">Kilo</option>
-                  <option value="Caja">Caja</option>
-                  <option value="Rollo">Rollo</option>
-                  <option value="Par">Par</option>
-                  <option value="Juego">Juego</option>
-                </select>
-                <button
-                  type="button"
-                  class="btn-remove-small"
-                  @click="removeEditMaterialRow(index)"
-                  title="Quitar material"
-                >
-                  <Trash2 :size="15" />
-                </button>
-              </div>
-
-              <!-- Evidencias Fotográficas -->
-              <div class="edit-section-header-row mt-4">
-                <h3 class="edit-section-title">
-                  Evidencias Fotográficas ({{ editForm.evidenciaFotografica.length }}/20)
-                </h3>
-                <button type="button" class="btn-add-small" @click="triggerEditFileInput">
-                  <Upload :size="14" /> Subir fotos / archivos
-                </button>
-                <input
-                  ref="editFileInput"
-                  type="file"
-                  multiple
-                  accept="image/*,.pdf,.csv,.xls,.xlsx"
-                  style="display: none"
-                  @change="onEditFileChange"
-                />
-              </div>
-
-              <div v-if="editForm.evidenciaFotografica.length === 0" class="empty-hint">
-                No hay evidencias adjuntas. Puedes subir fotografías o documentos nuevos.
-              </div>
-              <div v-else class="edit-evidence-grid">
-                <div
-                  v-for="(ev, idx) in editForm.evidenciaFotografica"
-                  :key="idx"
-                  class="edit-evidence-card"
-                >
-                  <div class="edit-evidence-preview">
-                    <img
-                      v-if="isImageEvidence(ev)"
-                      :src="ev.url"
-                      alt="Evidencia"
-                      class="edit-evidence-img"
-                    />
-                    <div v-else class="edit-evidence-doc">
-                      <FileText :size="20" />
-                      <span>{{ ev.nombre || 'Documento' }}</span>
-                    </div>
-                    <button
-                      v-if="isImageEvidence(ev)"
-                      type="button"
-                      class="btn-edit-ev"
-                      title="Editar foto"
-                      @click="openEditImageEditor(idx)"
-                    >
-                      <Pencil :size="13" />
-                      <span>Editar</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="btn-delete-ev"
-                      title="Eliminar evidencia"
-                      @click="removeEditEvidence(idx)"
-                    >
-                      &times;
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    v-model="ev.comentario"
-                    placeholder="Descripción de la foto..."
-                    class="form-control mt-2"
-                  />
-                </div>
-              </div>
-
-              <!-- Estatus y Conclusión -->
-              <div class="grid-2-cols mt-4">
-                <div class="form-group">
-                  <label>Estatus del Reporte</label>
-                  <select v-model="editForm.estatusReporte" class="form-control">
-                    <option value="Abierto / Trabajo Parcial">
-                      Abierto (no se finaliza)
-                    </option>
-                    <option value="Cerrado / Trabajo Finalizado">
-                      Cerrado (finalizado)
-                    </option>
-                    <option value="Descartado / Cancelado">Descartado / Cancelado</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>Conclusión del trabajo</label>
-                  <textarea
-                    v-model="editForm.conclusionTrabajo"
-                    rows="2"
-                    class="form-control"
-                    placeholder="Comentarios sobre la conclusión del trabajo..."
-                  ></textarea>
-                </div>
-              </div>
-            </div>
-          </div>
-          <footer class="modal-footer">
-            <button
-              class="btn-cancel"
-              @click="showEditModal = false"
-              :disabled="isSavingEdit"
-            >
-              Cancelar
-            </button>
-            <button class="btn-save" @click="saveReportEdit" :disabled="isSavingEdit">
-              {{ isSavingEdit ? 'Guardando...' : 'Guardar Cambios' }}
-            </button>
-          </footer>
-        </div>
-      </div>
-
       <!-- Modal Vista Previa del PDF -->
       <div v-if="showPdfPreviewModal" class="modal-overlay">
         <div class="modal-content" style="max-width: 880px; width: 95%; max-height: 94vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; background: #ffffff; border-radius: 8px; box-shadow: 0 20px 40px rgba(0,0,0,0.35);">
@@ -2396,17 +1779,20 @@
     <!-- ===== PRINT-ONLY FORMAL DOCUMENT (UNIFICADO CON CABECERA REPETIBLE Y MARGEN 1 CM) ===== -->
     <div v-if="report" class="print-report-document" v-html="printPagesHtml"></div>
 
-    <!-- Editor de fotos estilo WhatsApp Web -->
-    <EvidenceImageEditorModal
-      v-model="showEditImageEditor"
-      :image-src="editingImageSrc"
-      :file-name="editingImageName"
-      @save="onEditImageSaved"
-    />
   </div>
 </template>
 
 <style scoped lang="scss">
+.trace-card { padding: 14px 18px; margin-bottom: 16px; }
+.trace-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.trace-head h3 { margin: 0; font-size: 1rem; }
+.trace-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.trace-list li { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; cursor: pointer; font-size: 0.88rem; }
+.trace-list li:hover { background: #f8fafc; }
+.trace-list li.trace-current { border-color: #2563eb; background: #eff6ff; cursor: default; }
+.trace-status { margin-left: auto; font-weight: 700; font-size: 0.75rem; }
+.trace-status.ok { color: #15803d; }
+.trace-status.warn { color: #b45309; }
   .page-container-detail-report {
     max-width: 1200px;
     margin: 0 auto;

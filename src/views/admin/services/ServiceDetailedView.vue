@@ -243,7 +243,8 @@
   const isServiceFinalized = computed(() => {
     if (!service.value) return false
     const st = String(service.value.estatusRaw || service.value.estatus || '').toLowerCase()
-    return st === 'realizado' || st === 'finalizado' || st === 'completado' || Boolean(service.value.reporteAsociadoId)
+    // Un reporte parcial NO cierra el servicio: solo uno finalizado (ya reflejado en estatusRaw).
+    return st === 'realizado' || st === 'finalizado' || st === 'completado'
   })
 
   const goToCreateReport = () => {
@@ -284,11 +285,11 @@
               ✏️ Editar Servicio
             </button>
             <button
-              v-if="!isServiceFinalized && currentUser?.rol === 3"
+              v-if="!isServiceFinalized && (currentUser?.rol === 3 || currentUser?.rol === 5)"
               @click="goToCreateReport"
               style="background: #2563eb; border: none; color: #ffffff; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);"
             >
-              📝 Crear Reporte
+              {{ service.reportes?.length ? `➕ Generar Reporte de Seguimiento (#${service.reportes.length + 1})` : '📝 Crear Reporte' }}
             </button>
           </div>
         </div>
@@ -361,7 +362,7 @@
               >
                 <div style="display: flex; flex-direction: column; gap: 3px;">
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-weight: 700; color: #0f172a; font-size: 0.95rem;">{{ rep.folio }}</span>
+                    <span style="font-weight: 700; color: #0f172a; font-size: 0.95rem;">Reporte #{{ service.reportes.indexOf(rep) + 1 }} — {{ rep.folio }}</span>
                     <span
                       class="status-pill"
                       style="font-size: 0.7rem; padding: 2px 8px; border-radius: 12px; font-weight: 700;"

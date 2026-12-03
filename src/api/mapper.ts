@@ -177,6 +177,7 @@ export function mapReporteForBackend(front: any, fileList: File[] = []): Backend
     tipo,
     ticket_id: tipo === 'ticket' ? front.origenDatosId : null,
     servicio_id: tipo === 'servicio' ? front.origenDatosId : null,
+    reporte_origen_id: front.reporteOrigenId ? Number(front.reporteOrigenId) : null,
     categoria,
     fecha_inicio: toMysqlDatetime(front.fechaHoraInicio),
     fecha_fin: toMysqlDatetime(front.fechaHoraFin),
@@ -206,6 +207,7 @@ export async function buildReporteFormData(mapped: BackendPayload, client: any):
   fd.append('tipo', mapped.tipo)
   if (mapped.ticket_id) fd.append('ticket_id', String(mapped.ticket_id))
   if (mapped.servicio_id) fd.append('servicio_id', String(mapped.servicio_id))
+  if (mapped.reporte_origen_id) fd.append('reporte_origen_id', String(mapped.reporte_origen_id))
   fd.append('categoria', mapped.categoria)
   fd.append('fecha_inicio', mapped.fecha_inicio)
   fd.append('fecha_fin', mapped.fecha_fin)

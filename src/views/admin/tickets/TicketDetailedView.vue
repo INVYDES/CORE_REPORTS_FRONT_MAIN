@@ -206,7 +206,7 @@
   })
 
   const goToCreateReport = () => {
-    if (!ticket.value || isTicketClosed.value || currentUser.value?.rol !== 3) return
+    if (!ticket.value || isTicketClosed.value || (currentUser.value?.rol !== 3 && currentUser.value?.rol !== 5)) return
     router.push({
       name: 'reports-new',
       query: {
@@ -238,11 +238,11 @@
           </div>
           <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
             <button
-              v-if="!isTicketClosed && currentUser?.rol === 3"
+              v-if="!isTicketClosed && (currentUser?.rol === 3 || currentUser?.rol === 5)"
               @click="goToCreateReport"
               style="background: #2563eb; border: none; color: #ffffff; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);"
             >
-              Crear Reporte
+              {{ ticket.reportes?.length ? `Generar Reporte de Seguimiento (#${ticket.reportes.length + 1})` : 'Crear Reporte' }}
             </button>
           </div>
         </div>
@@ -349,13 +349,13 @@
               >
                 <div style="display: flex; flex-direction: column; gap: 3px;">
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-weight: 700; color: #0f172a; font-size: 0.95rem;">{{ rep.folio }}</span>
+                    <span style="font-weight: 700; color: #0f172a; font-size: 0.95rem;">Reporte #{{ ticket.reportes.indexOf(rep) + 1 }} — {{ rep.folio }}</span>
                     <span
                       class="status-pill"
                       style="font-size: 0.7rem; padding: 2px 8px; border-radius: 12px; font-weight: 700;"
                       :class="rep.estatus === 'finalizado' ? 'pill-success' : 'pill-warning'"
                     >
-                      {{ rep.estatus === 'finalizado' ? 'FINALIZADO' : 'TRABAJO PARCIAL' }}
+                      {{ rep.estatus === 'finalizado' ? 'FINALIZADO — CIERRE' : 'TRABAJO PARCIAL' }}
                     </span>
                   </div>
                   <span style="font-size: 0.8rem; color: #64748b;">
