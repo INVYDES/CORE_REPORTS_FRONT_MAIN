@@ -4,7 +4,7 @@
   import { useToast } from 'vue-toastification'
   import { Plus, Search, Eye, Pencil, Trash2, FileSpreadsheet, X } from 'lucide-vue-next'
   import { contratosApi, type ContratoPayload } from '../../../api/contratos'
-  import { areasApi } from '../../../api/areas'
+  import { getAllPages } from '../../../api/paginate'
   import { useAuthStore } from '../../../stores/authStore'
   import { storeToRefs } from 'pinia'
 
@@ -43,17 +43,31 @@
     return map[String(e || '').toLowerCase()] || 'Activo'
   }
 
+  const loadAreas = async () => {
+    try {
+      const aRes = await getAllPages('/areas')
+      areas.value = Array.isArray(aRes?.data) ? aRes.data : []
+    } catch {
+      areas.value = []
+    }
+  }
+
   const loadData = async () => {
     loading.value = true
     try {
-      const [cRes, aRes] = await Promise.all([
+      const [cResult, aResult] = await Promise.allSettled([
         contratosApi.list({ per_page: 100 }),
-        areasApi.list({ per_page: 100 }).catch(() => ({ data: [] })),
+        getAllPages('/areas'),
       ])
-      contratos.value = Array.isArray(cRes?.data) ? cRes.data : Array.isArray(cRes) ? cRes : []
-      areas.value = Array.isArray(aRes?.data) ? aRes.data : Array.isArray(aRes) ? aRes : []
-    } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'Error al cargar contratos/OC/OT')
+      if (cResult.status === 'fulfilled') {
+        const cRes = cResult.value
+        contratos.value = Array.isArray(cRes?.data) ? cRes.data : Array.isArray(cRes) ? cRes : []
+      } else {
+        toast.error(cResult.reason?.response?.data?.message || 'Error al cargar contratos/OC/OT')
+      }
+      if (aResult.status === 'fulfilled') {
+        areas.value = Array.isArray(aResult.value?.data) ? aResult.value.data : []
+      }
     } finally {
       loading.value = false
     }
@@ -75,6 +89,7 @@
   })
 
   const openCreate = () => {
+    if (areas.value.length === 0) void loadAreas()
     editingId.value = null
     form.tipo = 'contrato'
     form.numero = ''
@@ -86,6 +101,7 @@
   }
 
   const openEdit = (c: any) => {
+    if (areas.value.length === 0) void loadAreas()
     editingId.value = Number(c.id)
     form.tipo = c.tipo || 'contrato'
     form.numero = c.numero || ''
@@ -245,7 +261,7 @@
 
           <div class="grid-2">
             <div class="field">
-              <label>Cliente que lo asignó (Dependencia / Área)</label>
+              <label>Cliente que lo asignó (Área / Subdependencia / Cliente)</label>
               <select v-model="form.area_id">
                 <option :value="null">Selecciona cliente / dependencia...</option>
                 <option v-for="a in areas" :key="a.id" :value="a.id">{{ a.nombre }}</option>

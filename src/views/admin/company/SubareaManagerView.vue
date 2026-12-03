@@ -299,7 +299,7 @@
       <section class="settings-section">
         <div class="section-header">
           <Map class="text-indigo-600" :size="20" />
-          <h3>Áreas Asignadas</h3>
+          <h3>Áreas Asignadas / Clientes</h3>
         </div>
 
         <div class="section-body">
@@ -399,7 +399,7 @@
                 class="editable-input"
                 placeholder="Ej. PLANTA-1"
               />
-              <label class="mt-4">Nombre del Área o Subdependencia</label>
+              <label class="mt-4">Nombre de Área, Subdependencia o Cliente</label>
               <input
                 type="text"
                 v-model="form.nombre"
