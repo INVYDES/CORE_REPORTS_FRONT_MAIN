@@ -667,72 +667,159 @@
   const previewHtml = ref('')
   const previewScrollContainer = ref<HTMLElement | null>(null)
 
-  const openPdfPreview = () => {
-    if (!report.value) return
-    previewHtml.value = buildPrintableReportHtml()
-    showPdfPreviewModal.value = true
-    setTimeout(() => {
-      if (previewScrollContainer.value) {
-        previewScrollContainer.value.scrollTop = 0
+  // Geometría exacta Hoja Carta (215.9 x 279.4 mm) con 1 cm (10 mm) de margen por los 4 lados
+  const PDF_SHEET_W_PX = 780 // 215.9 mm
+  const PDF_SHEET_H_PX = 1009 // 279.4 mm (780 * 279.4 / 215.9)
+  const PDF_MARGIN_1CM_PX = 36 // 10.0 mm = 1 cm exacto en cada lado (36.13 px)
+  const PDF_INNER_W_PX = PDF_SHEET_W_PX - PDF_MARGIN_1CM_PX * 2 // 708 px (195.9 mm)
+  const PDF_INNER_H_PX = PDF_SHEET_H_PX - PDF_MARGIN_1CM_PX * 2 // 937 px (259.4 mm)
+
+  const formatReportShortFolio = (val?: string | null) =>
+    String(val || 'REP-0000').replace(/^(TKT|REP|SRV)-20(\d{2}\d*-)/i, '$1-$2')
+
+  const formatCategoriaTrabajoUpper = (cat?: string | null) => {
+    const raw = String(cat || '').trim()
+    if (!raw) return ''
+    const mapped =
+      (
+        {
+          preventivo: 'Mantenimiento Preventivo',
+          correctivo: 'Mantenimiento Correctivo',
+          instalacion: 'Instalación',
+          mejora: 'Mejora',
+          diagnostico: 'Diagnóstico',
+        } as Record<string, string>
+      )[raw.toLowerCase()] || raw
+    return mapped.toUpperCase()
+  }
+
+  const waitForImagesInEl = async (root: HTMLElement, timeoutMs = 2500) => {
+    const imgs = Array.from(root.querySelectorAll('img'))
+    if (imgs.length === 0) return
+    await Promise.all(
+      imgs.map(
+        img =>
+          new Promise<void>(resolve => {
+            if (img.complete && img.naturalHeight !== 0) return resolve()
+            img.onload = () => resolve()
+            img.onerror = () => resolve()
+            setTimeout(resolve, timeoutMs)
+          })
+      )
+    )
+  }
+
+  const chunkLongParagraph = (text: string, maxChars = 620): string[] => {
+    const clean = text.trim()
+    if (clean.length <= maxChars) return [clean]
+    const sentences = clean.split(/(?<=[.!?])\s+/)
+    const chunks: string[] = []
+    let cur = ''
+    for (const s of sentences) {
+      if (s.length > maxChars) {
+        if (cur) {
+          chunks.push(cur)
+          cur = ''
+        }
+        const words = s.split(/\s+/)
+        let wCur = ''
+        for (const w of words) {
+          if (wCur && wCur.length + 1 + w.length > maxChars) {
+            chunks.push(wCur)
+            wCur = w
+          } else {
+            wCur = wCur ? `${wCur} ${w}` : w
+          }
+        }
+        if (wCur) cur = wCur
+        continue
       }
-    }, 60)
-  }
-
-  const printDirectly = () => {
-    if (!report.value) return
-    const printContent = buildPrintableReportHtml()
-    const printWindow = window.open('', '_blank', 'width=850,height=1000')
-    if (!printWindow) {
-      exportPDF()
-      return
+      if (cur && cur.length + 1 + s.length > maxChars) {
+        chunks.push(cur)
+        cur = s
+      } else {
+        cur = cur ? `${cur} ${s}` : s
+      }
     }
-    printWindow.document.write(`<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>${escapeHtml(report.value.folio || 'Reporte')}</title>
-  <style>
-    @page { size: portrait; margin: 8mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 0; background: #ffffff; color: #000000; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  </style>
-</head>
-<body>
-  ${printContent}
-  <script>
-    window.onload = function() {
-      setTimeout(function() {
-        window.print();
-      }, 500);
-    };
-  </` + `script>
-</body>
-</html>`)
-    printWindow.document.close()
+    if (cur) chunks.push(cur)
+    return chunks.length > 0 ? chunks : [clean]
   }
 
-  const canEditReport = computed(() => {
-    if (!report.value || !currentUser.value) return false
-    const uid = Number((currentUser.value as any).id ?? (currentUser.value as any).idUsuario)
-    return Number(report.value.creadoPor) === uid
-  })
-
-  const buildPrintableReportHtml = () => {
+  const buildReportHeaderHtml = (pageNum: number, totalPages: number) => {
     const r = report.value
     const esc = escapeHtml
+    const shortFolio = formatReportShortFolio(r?.folio)
+    const catUpper = formatCategoriaTrabajoUpper(r?.categoria)
+    const subtitleText = catUpper
+      ? `REPORTE DE SERVICIO / ${catUpper}`
+      : 'REPORTE DE SERVICIO'
 
-    const formatParagraphsHtml = (text?: string | null, fallback = 'Sin información.') => {
-      const list = splitParagraphs(text)
-      if (list.length === 0) {
-        return `<p class="pdf-item" style="font-family:Arial,sans-serif;font-size:9pt;line-height:1.38;color:#000000;margin:0 0 8px 0;text-align:justify;">${esc(fallback)}</p>`
+    return `
+<table class="report-running-header" style="width:100%;border-collapse:collapse;table-layout:fixed;border:1.5px solid #475569;margin:0 0 12px 0;background:#ffffff;box-sizing:border-box;">
+  <tr>
+    <td rowspan="2" style="width:26%;height:68px;border-right:1.5px solid #475569;text-align:center;vertical-align:middle;padding:4px 8px;overflow:hidden;background:#ffffff;">
+      ${
+        companyLogo.value
+          ? `<img src="${esc(companyLogo.value)}" style="max-height:58px;max-width:168px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="Logo" />`
+          : `<div style="font-family:Arial,Helvetica,sans-serif;font-size:18pt;font-weight:800;color:#0f172a;letter-spacing:1px;">${esc(companyName.value.substring(0, 4).toUpperCase())}</div>`
       }
-      return list
-        .map(
-          p =>
-            `<p class="pdf-item" style="font-family:Arial,sans-serif;font-size:9pt;line-height:1.38;color:#000000;margin:0 0 9px 0;text-align:justify;text-justify:inter-word;">${esc(p)}</p>`
+    </td>
+    <td style="width:55%;height:28px;border-right:1.5px solid #475569;border-bottom:1.5px solid #475569;padding:4px 8px;text-align:center;vertical-align:middle;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:10pt;font-weight:700;color:#0f172a;text-transform:uppercase;letter-spacing:0.2px;line-height:1.15;">
+      ${esc(companyName.value)}
+    </td>
+    <td style="width:19%;height:28px;border-bottom:1.5px solid #475569;padding:4px 6px;text-align:center;vertical-align:middle;background:#edf3f8;font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;font-weight:600;color:#0f172a;white-space:nowrap;line-height:1.15;">
+      PÁGINA: ${pageNum} de ${totalPages}
+    </td>
+  </tr>
+  <tr>
+    <td style="height:40px;border-right:1.5px solid #475569;padding:5px 8px;text-align:center;vertical-align:middle;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;font-weight:700;color:#0f172a;text-transform:uppercase;letter-spacing:0.15px;line-height:1.2;">
+      ${esc(subtitleText)}
+    </td>
+    <td style="height:40px;padding:5px 6px;text-align:center;vertical-align:middle;background:#1e293b;font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;font-weight:700;color:#ffffff;letter-spacing:0.25px;white-space:nowrap;line-height:1.2;">
+      ${esc(shortFolio)}
+    </td>
+  </tr>
+</table>`
+  }
+
+  const buildReportBodyUnits = (): string[] => {
+    const r = report.value
+    const esc = escapeHtml
+    const units: string[] = []
+
+    const wrapUnit = (innerHtml: string, keepNext = false) =>
+      `<div class="pdf-unit-wrap"${keepNext ? ' data-keep-next="1"' : ''} style="display:flow-root;width:100%;margin:0;padding:0;box-sizing:border-box;">${innerHtml}</div>`
+
+    const pushParagraphUnits = (text?: string | null, fallback = 'Sin información.') => {
+      const rawList = splitParagraphs(text)
+      if (rawList.length === 0) {
+        units.push(
+          wrapUnit(
+            `<p style="font-family:Arial,Helvetica,sans-serif;font-size:9pt;line-height:1.38;color:#0f172a;margin:0 0 8px 0;text-align:justify;">${esc(fallback)}</p>`
+          )
         )
-        .join('')
+        return
+      }
+      for (const p of rawList) {
+        for (const piece of chunkLongParagraph(p, 620)) {
+          units.push(
+            wrapUnit(
+              `<p style="font-family:Arial,Helvetica,sans-serif;font-size:9pt;line-height:1.38;color:#0f172a;margin:0 0 8px 0;text-align:justify;text-justify:inter-word;">${esc(piece)}</p>`
+            )
+          )
+        }
+      }
     }
+
+    const pushSectionTitle = (title: string) => {
+      units.push(
+        wrapUnit(
+          `<div style="font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:9.5pt;margin:8px 0 4px 0;color:#0f172a;text-transform:uppercase;letter-spacing:0.25px;">${esc(title)}</div>`,
+          true
+        )
+      )
+    }
+
     const orig = getOrigenDetails()
     const conclusionText =
       r.conclusionTrabajo ||
@@ -754,232 +841,365 @@
     const tecFecha = formatDateShort(r.fechaElaboracion || r.fechaHoraInicio)
     const tecEmail = tecUser?.email || empresa.value?.email || '—'
 
-    const origFolio = orig.folio || '0000'
+    const origFolio = formatReportShortFolio(orig.folio || '0000')
     const origArea = areaName.value || 'Área General'
     const origRespArea = displayResponsableNombre.value || '—'
 
-    const matsRows =
-      r.materiales && r.materiales.length > 0
-        ? r.materiales
-            .map(
-              (m: any, i: number) => `
-              <tr>
-                <td style="padding:4px 6px;border:1px solid #000000;text-align:center;">${i + 1}</td>
-                <td style="padding:4px 8px;border:1px solid #000000;">${esc(m.material)}</td>
-                <td style="padding:4px 6px;border:1px solid #000000;text-align:center;">${esc(m.cantidad)}</td>
-                <td style="padding:4px 6px;border:1px solid #000000;text-align:center;">${esc(m.unidad)}</td>
-              </tr>`
-            )
-            .join('')
-        : ''
+    // 1. DATOS GENERALES + separador
+    units.push(
+      wrapUnit(`
+        <div style="font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:9.5pt;margin:2px 0 4px 0;color:#0f172a;text-transform:uppercase;letter-spacing:0.25px;">
+          DATOS GENERALES
+        </div>
+        <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;line-height:1.42;margin:0 0 8px 0;">
+          <tr>
+            <td style="width:50%;padding:2px 8px 2px 0;vertical-align:top;color:#0f172a;">
+              <strong>Responsable:</strong> ${esc(tecNombre)}
+            </td>
+            <td style="width:50%;padding:2px 0 2px 8px;vertical-align:top;color:#0f172a;">
+              <strong>OT/OC/Ticket:</strong> ${esc(origFolio)}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:2px 8px 2px 0;vertical-align:top;color:#0f172a;">
+              <strong>Puesto:</strong> ${esc(tecPuesto)}
+            </td>
+            <td style="padding:2px 0 2px 8px;vertical-align:top;color:#0f172a;">
+              <strong>Área:</strong> ${esc(origArea)}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:2px 8px 2px 0;vertical-align:top;color:#0f172a;">
+              <strong>No. Empleado:</strong> ${esc(tecNum)}
+            </td>
+            <td style="padding:2px 0 2px 8px;vertical-align:top;color:#0f172a;">
+              <strong>Responsable de Área:</strong> ${esc(origRespArea)}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:2px 8px 2px 0;vertical-align:top;color:#0f172a;">
+              <strong>Fecha:</strong> ${esc(tecFecha)}
+            </td>
+            <td style="padding:2px 0 2px 8px;vertical-align:top;color:#0f172a;">
+              <strong>Correos:</strong> ${esc(tecEmail)}
+            </td>
+          </tr>
+        </table>
+        <div style="border-top:1.5px solid #334155;margin:6px 0 8px 0;width:100%;"></div>
+      `)
+    )
 
-    const evidencePairs: any[][] = []
-    if (r.evidenciaFotografica && r.evidenciaFotografica.length > 0) {
-      for (let i = 0; i < r.evidenciaFotografica.length; i += 2) {
-        evidencePairs.push([r.evidenciaFotografica[i], r.evidenciaFotografica[i + 1]])
+    // 2. FALLA REPORTADA
+    pushSectionTitle('DESCRIPCIÓN DE LA FALLA REPORTADA')
+    pushParagraphUnits(r.fallaReportada, 'Sin falla reportada.')
+
+    // 3. DESCRIPCIÓN DEL SERVICIO
+    pushSectionTitle('DESCRIPCIÓN DEL SERVICIO')
+    pushParagraphUnits(r.desarrolloActividades, 'Sin descripción de actividades.')
+
+    // 4. CONCLUSIÓN DEL SERVICIO
+    pushSectionTitle('CONCLUSIÓN DEL SERVICIO')
+    pushParagraphUnits(conclusionText, 'Trabajo en proceso, pendiente de finalización.')
+
+    // 5. TIEMPOS
+    units.push(
+      wrapUnit(
+        r.esEnTercero
+          ? `<div style="font-family:Arial,Helvetica,sans-serif;font-size:8.8pt;margin:6px 0 10px 0;color:#0f172a;line-height:1.55;">
+               <div>
+                 <strong>Tiempos:</strong> &nbsp;&nbsp;&nbsp;
+                 Salida Base: ${esc(formatTimeOnly(r.horaSalidaBase))} &nbsp;&nbsp;&nbsp;
+                 Llegada a Sitio: ${esc(formatTimeOnly(r.horaLlegadaSitio))} &nbsp;&nbsp;&nbsp;
+                 Inicio: ${esc(formatTimeOnly(r.fechaHoraInicio))} &nbsp;&nbsp;&nbsp;
+                 Fin: ${esc(formatTimeOnly(r.fechaHoraFin))} &nbsp;&nbsp;&nbsp;
+                 Regreso a Base: ${esc(formatTimeOnly(r.horaRegresoABase))}
+               </div>
+               <div>
+                 <strong>Trabajo Neto:</strong> ${esc(totalHours.value)} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+                 <strong>Tiempo de Arrastre:</strong> ${esc(dragHours.value)}
+               </div>
+             </div>`
+          : `<div style="font-family:Arial,Helvetica,sans-serif;font-size:9pt;margin:6px 0 10px 0;color:#0f172a;">
+               <strong>Tiempos:</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+               Inicio: ${esc(formatTimeOnly(r.fechaHoraInicio))} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+               Fin: ${esc(formatTimeOnly(r.fechaHoraFin))} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+               Total: ${esc(totalHours.value)}
+             </div>`
+      )
+    )
+
+    // 6. MATERIALES UTILIZADOS (fragmentado de 10 en 10 para evitar descuadres si la lista es extensa)
+    if (r.materiales && r.materiales.length > 0) {
+      pushSectionTitle('MATERIALES UTILIZADOS')
+      const chunkSize = 10
+      for (let start = 0; start < r.materiales.length; start += chunkSize) {
+        const slice = r.materiales.slice(start, start + chunkSize)
+        const rowsHtml = slice
+          .map(
+            (m: any, idx: number) => `
+              <tr>
+                <td style="padding:4px 6px;border:1px solid #475569;text-align:center;">${start + idx + 1}</td>
+                <td style="padding:4px 8px;border:1px solid #475569;">${esc(m.material)}</td>
+                <td style="padding:4px 6px;border:1px solid #475569;text-align:center;">${esc(m.cantidad)}</td>
+                <td style="padding:4px 6px;border:1px solid #475569;text-align:center;">${esc(m.unidad)}</td>
+              </tr>`
+          )
+          .join('')
+
+        units.push(
+          wrapUnit(`
+            <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;margin:0 0 10px 0;color:#0f172a;">
+              <thead>
+                <tr style="background:#edf3f8;">
+                  <th style="border:1px solid #475569;padding:4px 6px;width:44px;text-align:center;">Item</th>
+                  <th style="border:1px solid #475569;padding:4px 8px;text-align:left;">Descripción</th>
+                  <th style="border:1px solid #475569;padding:4px 6px;width:78px;text-align:center;">Cantidad</th>
+                  <th style="border:1px solid #475569;padding:4px 6px;width:78px;text-align:center;">Unidad</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          `)
+        )
       }
     }
 
-    const evidsHtml =
-      evidencePairs.length > 0
-        ? `<table style="width:100%;border-collapse:collapse;margin-top:4px;margin-bottom:12px;">` +
-          evidencePairs
-            .map(
-              pair => `
-              <tr class="pdf-item evidence-row" style="page-break-inside:avoid;break-inside:avoid;">
-                <td style="width:50%;padding:3px 8px 10px 0;vertical-align:top;">
-                  ${
-                    isImageEvidence(pair[0])
-                      ? `<div style="border:1px solid #cbd5e1;border-radius:2px;padding:3px;background:#ffffff;text-align:center;">
-                           <img src="${esc(pair[0].url)}" style="width:100%;max-height:165px;height:auto;object-fit:contain;display:block;margin:0 auto;" />
-                         </div>`
-                      : `<div style="padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:9.5px;">Documento: ${esc(pair[0].nombre || pair[0].url)}</div>`
-                  }
-                  <div style="font-family:Arial,sans-serif;font-size:8pt;color:#000000;line-height:1.3;margin-top:4px;text-align:left;">${esc(pair[0].comentario || '')}</div>
-                </td>
-                <td style="width:50%;padding:3px 0 10px 8px;vertical-align:top;">
-                  ${
-                    pair[1]
-                      ? (isImageEvidence(pair[1])
-                          ? `<div style="border:1px solid #cbd5e1;border-radius:2px;padding:3px;background:#ffffff;text-align:center;">
-                               <img src="${esc(pair[1].url)}" style="width:100%;max-height:165px;height:auto;object-fit:contain;display:block;margin:0 auto;" />
-                             </div>`
-                          : `<div style="padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:9.5px;">Documento: ${esc(pair[1].nombre || pair[1].url)}</div>`) +
-                        `<div style="font-family:Arial,sans-serif;font-size:8pt;color:#000000;line-height:1.3;margin-top:4px;text-align:left;">${esc(pair[1].comentario || '')}</div>`
-                      : ''
-                  }
-                </td>
-              </tr>`
-            )
-            .join('') +
-          `</table>`
-        : `<p class="pdf-item" style="font-family:Arial,sans-serif;font-size:8.5pt;color:#64748b;font-style:italic;margin:0 0 12px 0;">No se registraron evidencias fotográficas.</p>`
-
-    return `
-<div style="width:750px;margin:0 auto;padding:16px 20px;font-family:Arial,Helvetica,sans-serif;font-size:9pt;color:#000000;background:#ffffff;line-height:1.35;box-sizing:border-box;">
-  <!-- ENCABEZADO INSTITUCIONAL -->
-  <table class="pdf-item pdf-header-table" style="width:100%;border-collapse:collapse;border:2px solid #000000;margin-bottom:14px;table-layout:fixed;page-break-inside:avoid;break-inside:avoid;">
-    <tr>
-      <td style="width:28%;max-width:210px;height:88px;border-right:2px solid #000000;text-align:center;vertical-align:middle;padding:4px 6px;overflow:hidden;background:#ffffff;">
-        ${
-          companyLogo.value
-            ? `<img src="${esc(companyLogo.value)}" style="max-height:80px;max-width:190px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" alt="Logo" />`
-            : `<div style="font-size:22px;font-weight:bold;color:#000000;letter-spacing:1px;">${esc(companyName.value.substring(0, 4).toUpperCase())}</div>`
+    // 7. EVIDENCIA FOTOGRÁFICA (cada fila de 2 fotos es un bloque independiente para paginar sin cortes)
+    pushSectionTitle('EVIDENCIA FOTOGRÁFICA')
+    if (r.evidenciaFotografica && r.evidenciaFotografica.length > 0) {
+      for (let i = 0; i < r.evidenciaFotografica.length; i += 2) {
+        const left = r.evidenciaFotografica[i]
+        const right = r.evidenciaFotografica[i + 1]
+        const renderCell = (ev: any) => {
+          if (!ev) return ''
+          const mediaHtml = isImageEvidence(ev)
+            ? `<div style="border:1px solid #cbd5e1;border-radius:2px;padding:3px;background:#ffffff;text-align:center;">
+                 <img src="${esc(ev.url)}" style="width:100%;max-height:156px;height:auto;object-fit:contain;display:block;margin:0 auto;" />
+               </div>`
+            : `<div style="padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:8.5pt;color:#0f172a;">Documento: ${esc(ev.nombre || ev.url)}</div>`
+          const capHtml = ev.comentario
+            ? `<div style="font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#0f172a;line-height:1.3;margin-top:4px;text-align:left;">${esc(ev.comentario)}</div>`
+            : ''
+          return mediaHtml + capHtml
         }
-      </td>
-      <td style="width:72%;padding:0;vertical-align:middle;">
-        <div style="font-family:Arial,sans-serif;font-size:13pt;font-weight:bold;text-align:center;padding:6px 6px;border-bottom:2px solid #000000;text-transform:uppercase;letter-spacing:0.5px;color:#000000;">
-          ${esc(companyName.value)}
+
+        units.push(
+          wrapUnit(`
+            <table style="width:100%;border-collapse:collapse;table-layout:fixed;margin:2px 0 8px 0;">
+              <tr>
+                <td style="width:50%;padding:0 6px 0 0;vertical-align:top;">${renderCell(left)}</td>
+                <td style="width:50%;padding:0 0 0 6px;vertical-align:top;">${renderCell(right)}</td>
+              </tr>
+            </table>
+          `)
+        )
+      }
+    } else {
+      units.push(
+        wrapUnit(
+          `<p style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;color:#64748b;font-style:italic;margin:0 0 10px 0;">No se registraron evidencias fotográficas.</p>`
+        )
+      )
+    }
+
+    // 8. FIRMAS
+    units.push(
+      wrapUnit(`
+        <div class="signatures-block" style="margin:22px 0 0 0;">
+          <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
+            <tr>
+              <td style="width:44%;vertical-align:bottom;">
+                <div style="font-family:Arial,Helvetica,sans-serif;font-size:9pt;font-weight:700;margin-bottom:38px;color:#0f172a;">Revisó:</div>
+                <div style="border-top:1px solid #0f172a;width:100%;"></div>
+                <div style="font-family:Arial,Helvetica,sans-serif;text-align:center;font-size:8pt;font-weight:700;letter-spacing:0.5px;margin-top:4px;color:#0f172a;">NOMBRE Y FIRMA</div>
+              </td>
+              <td style="width:12%;"></td>
+              <td style="width:44%;vertical-align:bottom;">
+                <div style="font-family:Arial,Helvetica,sans-serif;font-size:9pt;font-weight:700;margin-bottom:38px;color:#0f172a;">Elaboró:</div>
+                <div style="border-top:1px solid #0f172a;width:100%;"></div>
+                <div style="font-family:Arial,Helvetica,sans-serif;text-align:center;font-size:8pt;font-weight:700;letter-spacing:0.5px;margin-top:4px;color:#0f172a;">NOMBRE Y FIRMA</div>
+              </td>
+            </tr>
+          </table>
         </div>
-        <div style="background-color:#9ca3af;color:#ffffff;font-family:Arial,sans-serif;font-size:10.5pt;font-weight:bold;text-align:center;padding:4px 6px;border-bottom:2px solid #000000;letter-spacing:1px;">
-          ${esc(r.folio)}
-        </div>
-        <div style="font-family:Arial,sans-serif;font-size:9pt;font-weight:bold;text-align:center;padding:5px 6px;text-transform:uppercase;color:#000000;">
-          REPORTE DE MANTENIMIENTO / ORDEN DE TRABAJO ${r.categoria ? `(${esc(r.categoria.toUpperCase())})` : ''}
-        </div>
-      </td>
-    </tr>
-  </table>
+      `)
+    )
 
-  <!-- DATOS GENERALES -->
-  <div class="pdf-item pdf-section-title" style="font-family:Arial,sans-serif;font-weight:bold;font-size:9.5pt;margin-top:10px;margin-bottom:4px;color:#000000;text-transform:uppercase;letter-spacing:0.3px;page-break-after:avoid;break-after:avoid;">
-    DATOS GENERALES
-  </div>
-  <table class="pdf-item" style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:8.5pt;line-height:1.45;margin-bottom:8px;page-break-inside:avoid;break-inside:avoid;">
-    <tr>
-      <td style="width:50%;padding:2px 8px 2px 0;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">Responsable:</strong> ${esc(tecNombre)}
-      </td>
-      <td style="width:50%;padding:2px 0 2px 8px;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">OT/OC/Ticket:</strong> ${esc(origFolio)}
-      </td>
-    </tr>
-    <tr>
-      <td style="padding:2px 8px 2px 0;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">Puesto:</strong> ${esc(tecPuesto)}
-      </td>
-      <td style="padding:2px 0 2px 8px;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">Área:</strong> ${esc(origArea)}
-      </td>
-    </tr>
-    <tr>
-      <td style="padding:2px 8px 2px 0;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">No. Empleado:</strong> ${esc(tecNum)}
-      </td>
-      <td style="padding:2px 0 2px 8px;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">Responsable de Área:</strong> ${esc(origRespArea)}
-      </td>
-    </tr>
-    <tr>
-      <td style="padding:2px 8px 2px 0;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">Fecha:</strong> ${esc(tecFecha)}
-      </td>
-      <td style="padding:2px 0 2px 8px;vertical-align:top;"></td>
-    </tr>
-    <tr>
-      <td style="padding:2px 8px 2px 0;vertical-align:top;color:#000000;">
-        <strong style="font-weight:bold;">Correos:</strong> ${esc(tecEmail)}
-      </td>
-      <td style="padding:2px 0 2px 8px;vertical-align:top;"></td>
-    </tr>
-  </table>
-
-  <!-- SEPARADOR HORIZONTAL -->
-  <div style="border-top:2px solid #000000;margin:8px 0 10px 0;width:100%;clear:both;"></div>
-
-  <!-- FALLA REPORTADA -->
-  <div class="pdf-item pdf-section-title" style="font-family:Arial,sans-serif;font-weight:bold;font-size:9.5pt;margin-top:10px;margin-bottom:4px;color:#000000;text-transform:uppercase;page-break-after:avoid;break-after:avoid;">
-    DESCRIPCIÓN DE LA FALLA REPORTADA
-  </div>
-  <div style="margin-bottom:8px;">
-    ${formatParagraphsHtml(r.fallaReportada, 'Sin falla reportada.')}
-  </div>
-
-  <!-- DESCRIPCION DEL SERVICIO -->
-  <div class="pdf-item pdf-section-title" style="font-family:Arial,sans-serif;font-weight:bold;font-size:9.5pt;margin-top:10px;margin-bottom:4px;color:#000000;text-transform:uppercase;page-break-after:avoid;break-after:avoid;">
-    DESCRIPCIÓN DEL SERVICIO
-  </div>
-  <div style="margin-bottom:8px;">
-    ${formatParagraphsHtml(r.desarrolloActividades, 'Sin descripción de actividades.')}
-  </div>
-
-  <!-- CONCLUSION DEL SERVICIO -->
-  <div class="pdf-item pdf-section-title" style="font-family:Arial,sans-serif;font-weight:bold;font-size:9.5pt;margin-top:10px;margin-bottom:4px;color:#000000;text-transform:uppercase;page-break-after:avoid;break-after:avoid;">
-    CONCLUSIÓN DEL SERVICIO
-  </div>
-  <div style="margin-bottom:8px;">
-    ${formatParagraphsHtml(conclusionText, 'Trabajo en proceso, pendiente de finalización.')}
-  </div>
-
-  <!-- TIEMPOS -->
-  ${
-    r.esEnTercero
-      ? `<div class="pdf-item" style="font-family:Arial,sans-serif;font-size:9pt;margin-top:8px;margin-bottom:12px;color:#000000;page-break-inside:avoid;break-inside:avoid;line-height:1.6;">
-           <div>
-             <strong style="font-weight:bold;">Tiempos:</strong> &nbsp;&nbsp;&nbsp;&nbsp;
-             Salida Base: ${esc(formatTimeOnly(r.horaSalidaBase))} &nbsp;&nbsp;&nbsp;&nbsp;
-             Llegada a Sitio: ${esc(formatTimeOnly(r.horaLlegadaSitio))} &nbsp;&nbsp;&nbsp;&nbsp;
-             Inicio: ${esc(formatTimeOnly(r.fechaHoraInicio))} &nbsp;&nbsp;&nbsp;&nbsp;
-             Fin: ${esc(formatTimeOnly(r.fechaHoraFin))} &nbsp;&nbsp;&nbsp;&nbsp;
-             Regreso a Base: ${esc(formatTimeOnly(r.horaRegresoABase))}
-           </div>
-           <div>
-             <strong style="font-weight:bold;">Trabajo Neto:</strong> ${esc(totalHours.value)} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-             <strong style="font-weight:bold;">Tiempo de Arrastre:</strong> ${esc(dragHours.value)}
-           </div>
-         </div>`
-      : `<div class="pdf-item" style="font-family:Arial,sans-serif;font-size:9pt;margin-top:8px;margin-bottom:12px;color:#000000;page-break-inside:avoid;break-inside:avoid;">
-           <strong style="font-weight:bold;">Tiempos:</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-           Inicio: ${esc(formatTimeOnly(r.fechaHoraInicio))} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-           Fin: ${esc(formatTimeOnly(r.fechaHoraFin))} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-           Total: ${esc(totalHours.value)}
-         </div>`
+    return units
   }
 
-  <!-- MATERIALES -->
-  ${
-    matsRows
-      ? `<div class="pdf-item pdf-section-title" style="font-family:Arial,sans-serif;font-weight:bold;font-size:9.5pt;margin-top:8px;margin-bottom:4px;color:#000000;text-transform:uppercase;page-break-after:avoid;break-after:avoid;">MATERIALES UTILIZADOS</div>
-         <table class="pdf-item" style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:8.5pt;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid;">
-           <thead>
-             <tr style="background:#f1f5f9;">
-               <th style="border:1px solid #000000;padding:4px 6px;width:40px;text-align:center;">Item</th>
-               <th style="border:1px solid #000000;padding:4px 8px;text-align:left;">Descripción</th>
-               <th style="border:1px solid #000000;padding:4px 6px;width:75px;text-align:center;">Cantidad</th>
-               <th style="border:1px solid #000000;padding:4px 6px;width:75px;text-align:center;">Unidad</th>
-             </tr>
-           </thead>
-           <tbody>${matsRows}</tbody>
-         </table>`
-      : ''
-  }
+  /**
+   * Mide en DOM real las unidades del reporte y construye hojas Carta discretas
+   * con 1 cm de margen por cada lado y cabecera repetida en todas las páginas
+   * incluyendo el folio y "PÁGINA: X de N".
+   */
+  const buildPaginatedReportHtml = async (forExport = false): Promise<string> => {
+    const unitsHtml = buildReportBodyUnits()
+    const probe = document.createElement('div')
+    probe.style.position = 'fixed'
+    probe.style.top = '0'
+    probe.style.left = '-12000px'
+    probe.style.width = `${PDF_INNER_W_PX}px`
+    probe.style.background = '#ffffff'
+    probe.style.visibility = 'hidden'
+    probe.style.pointerEvents = 'none'
+    probe.style.margin = '0'
+    probe.style.padding = '0'
+    probe.style.boxSizing = 'border-box'
+    probe.innerHTML = `<div id="pdf-probe-hdr" style="display:flow-root;width:100%;">${buildReportHeaderHtml(1, 1)}</div><div id="pdf-probe-body" style="width:100%;">${unitsHtml.join('')}</div>`
+    document.body.appendChild(probe)
 
-  <!-- EVIDENCIA FOTOGRAFICA -->
-  <div class="pdf-item pdf-section-title" style="font-family:Arial,sans-serif;font-weight:bold;font-size:9.5pt;margin-top:10px;margin-bottom:6px;color:#000000;text-transform:uppercase;page-break-after:avoid;break-after:avoid;">
-    EVIDENCIA FOTOGRÁFICA
-  </div>
-  ${evidsHtml}
+    try {
+      await waitForImagesInEl(probe)
+      await new Promise(resolve => setTimeout(resolve, 40))
 
-  <!-- FIRMAS -->
-  <div class="pdf-item signatures-block" style="margin-top:26px;page-break-inside:avoid;break-inside:avoid;">
-    <table style="width:100%;border-collapse:collapse;">
-      <tr>
-        <td style="width:44%;vertical-align:bottom;">
-          <div style="font-family:Arial,sans-serif;font-size:9pt;font-weight:bold;margin-bottom:40px;color:#000000;">Revisó:</div>
-          <div style="border-top:1px solid #000000;width:100%;"></div>
-          <div style="font-family:Arial,sans-serif;text-align:center;font-size:8pt;font-weight:bold;letter-spacing:0.5px;margin-top:4px;color:#000000;">NOMBRE Y FIRMA</div>
-        </td>
-        <td style="width:12%;"></td>
-        <td style="width:44%;vertical-align:bottom;">
-          <div style="font-family:Arial,sans-serif;font-size:9pt;font-weight:bold;margin-bottom:40px;color:#000000;">Elaboró:</div>
-          <div style="border-top:1px solid #000000;width:100%;"></div>
-          <div style="font-family:Arial,sans-serif;text-align:center;font-size:8pt;font-weight:bold;letter-spacing:0.5px;margin-top:4px;color:#000000;">NOMBRE Y FIRMA</div>
-        </td>
-      </tr>
-    </table>
+      const hdrEl = probe.querySelector('#pdf-probe-hdr') as HTMLElement | null
+      const headerH = hdrEl ? hdrEl.getBoundingClientRect().height : 82
+      const maxBodyH = Math.max(240, PDF_INNER_H_PX - headerH - 4)
+
+      const wrapEls = Array.from(probe.querySelectorAll('#pdf-probe-body > .pdf-unit-wrap')) as HTMLElement[]
+      const measured = wrapEls.map(el => ({
+        html: el.outerHTML,
+        h: el.getBoundingClientRect().height,
+        keepNext: el.getAttribute('data-keep-next') === '1',
+      }))
+
+      const pages: string[][] = []
+      let curUnits: string[] = []
+      let usedH = 0
+
+      for (let i = 0; i < measured.length; i++) {
+        const u = measured[i]!
+        const nextU = i + 1 < measured.length ? measured[i + 1] : null
+
+        if (u.keepNext && nextU) {
+          const pairH = u.h + nextU.h
+          if (curUnits.length > 0 && usedH + pairH > maxBodyH && pairH <= maxBodyH) {
+            pages.push(curUnits)
+            curUnits = []
+            usedH = 0
+          }
+        } else if (curUnits.length > 0 && usedH + u.h > maxBodyH) {
+          pages.push(curUnits)
+          curUnits = []
+          usedH = 0
+        }
+
+        curUnits.push(u.html)
+        usedH += u.h
+      }
+
+      if (curUnits.length > 0 || pages.length === 0) {
+        pages.push(curUnits)
+      }
+
+      const totalPages = pages.length
+      const sheetVisualStyle = forExport
+        ? `width:${PDF_SHEET_W_PX}px;height:${PDF_SHEET_H_PX}px;padding:${PDF_MARGIN_1CM_PX}px;margin:0;background:#ffffff;color:#0f172a;box-sizing:border-box;overflow:hidden;position:relative;`
+        : `width:${PDF_SHEET_W_PX}px;height:${PDF_SHEET_H_PX}px;padding:${PDF_MARGIN_1CM_PX}px;margin:0 auto 22px auto;background:#ffffff;color:#0f172a;box-sizing:border-box;overflow:hidden;position:relative;box-shadow:0 4px 22px rgba(0,0,0,0.38);border-radius:2px;`
+
+      return pages
+        .map(
+          (pageContent, idx) => `
+<div class="pdf-page-sheet" data-page="${idx + 1}" style="${sheetVisualStyle}">
+  ${buildReportHeaderHtml(idx + 1, totalPages)}
+  <div class="pdf-page-body" style="width:100%;box-sizing:border-box;">
+    ${pageContent.join('')}
   </div>
 </div>`
+        )
+        .join('')
+    } finally {
+      if (probe.parentNode) {
+        probe.parentNode.removeChild(probe)
+      }
+    }
   }
+
+  const printPagesHtml = ref('')
+
+  watch(
+    () => [report.value, companyLogo.value, companyName.value, users.value.length, areas.value.length] as const,
+    async ([rep]) => {
+      if (!rep) {
+        printPagesHtml.value = ''
+        return
+      }
+      try {
+        printPagesHtml.value = await buildPaginatedReportHtml(true)
+      } catch {
+        printPagesHtml.value = ''
+      }
+    },
+    { immediate: true }
+  )
+
+  const openPdfPreview = async () => {
+    if (!report.value) return
+    showPdfPreviewModal.value = true
+    previewHtml.value =
+      '<div style="padding:48px 20px;text-align:center;color:#e2e8f0;font-family:Arial,sans-serif;font-size:14px;">Preparando páginas del reporte…</div>'
+    previewHtml.value = await buildPaginatedReportHtml(false)
+    setTimeout(() => {
+      if (previewScrollContainer.value) {
+        previewScrollContainer.value.scrollTop = 0
+      }
+    }, 40)
+  }
+
+  const printDirectly = async () => {
+    if (!report.value) return
+    const printWindow = window.open('', '_blank', 'width=880,height=1000')
+    if (!printWindow) {
+      await exportPDF()
+      return
+    }
+    const printContent = await buildPaginatedReportHtml(true)
+    printWindow.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>${escapeHtml(report.value.folio || 'Reporte')}</title>
+  <style>
+    @page { size: letter portrait; margin: 10mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #ffffff; color: #0f172a; font-family: Arial, Helvetica, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .pdf-page-sheet {
+      width: 100% !important;
+      height: auto !important;
+      min-height: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+      page-break-after: always;
+      break-after: page;
+    }
+    .pdf-page-sheet:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+  </style>
+</head>
+<body>
+  ${printContent}
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.print();
+      }, 450);
+    };
+  </` + `script>
+</body>
+</html>`)
+    printWindow.document.close()
+  }
+
+  const canEditReport = computed(() => {
+    if (!report.value || !currentUser.value) return false
+    const uid = Number((currentUser.value as any).id ?? (currentUser.value as any).idUsuario)
+    return Number(report.value.creadoPor) === uid
+  })
 
   const exportPDF = async () => {
     if (!report.value || isDownloading.value) return
@@ -993,201 +1213,65 @@
     try {
       window.scrollTo(0, 0)
 
-      // 1. Crear un contenedor temporal limpio de ancho fijo exacto para la exportación (oculto detrás del viewport)
+      const sheetsHtml = await buildPaginatedReportHtml(true)
+
       tempContainer = document.createElement('div')
       tempContainer.id = 'temp-pdf-export-container'
       tempContainer.style.position = 'fixed'
       tempContainer.style.top = '0'
       tempContainer.style.left = '0'
-      tempContainer.style.width = '750px'
+      tempContainer.style.width = `${PDF_SHEET_W_PX}px`
       tempContainer.style.zIndex = '-9999'
       tempContainer.style.background = '#ffffff'
-      tempContainer.style.color = '#000000'
+      tempContainer.style.color = '#0f172a'
       tempContainer.style.margin = '0'
       tempContainer.style.padding = '0'
       tempContainer.style.pointerEvents = 'none'
-      tempContainer.innerHTML = buildPrintableReportHtml()
+      tempContainer.innerHTML = sheetsHtml
       document.body.appendChild(tempContainer)
-      const targetEl = tempContainer
 
-      // 2. Esperar que todas las imágenes terminen de cargar completamente
-      const imgs = Array.from(targetEl.querySelectorAll('img'))
-      await Promise.all(
-        imgs.map(
-          img =>
-            new Promise<void>(resolve => {
-              if (img.complete && img.naturalHeight !== 0) return resolve()
-              img.onload = () => resolve()
-              img.onerror = () => resolve()
-              setTimeout(resolve, 2500)
-            })
-        )
-      )
-      await new Promise(resolve => setTimeout(resolve, 250))
+      await waitForImagesInEl(tempContainer)
+      await new Promise(resolve => setTimeout(resolve, 120))
 
-      // 3. Importación dinámica de html2canvas y jsPDF
       const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
         import('html2canvas'),
         import('jspdf'),
       ])
 
-      // 4. Mapeo de bloques atómicos indivisibles (.pdf-item) en coordenadas DOM
-      const targetRect = targetEl.getBoundingClientRect()
-      const itemEls = Array.from(targetEl.querySelectorAll('.pdf-item'))
-      const blocks = itemEls
-        .map(el => {
-          const rect = el.getBoundingClientRect()
-          return {
-            top: rect.top - targetRect.top,
-            bottom: rect.bottom - targetRect.top,
-            height: rect.height,
-            isTitle: el.classList.contains('pdf-section-title'),
-          }
-        })
-        .filter(b => b.height > 0)
-
-      blocks.sort((a, b) => a.top - b.top)
-
-      // 5. Parámetros de hoja Carta (Letter: 215.9 x 279.4 mm) y márgenes formales
-      const pdfWidthMm = 215.9
-      const pdfHeightMm = 279.4
-      const marginHorizMm = 12
-      const marginTopMm = 12
-      const marginBottomMm = 14
-      const printableWidthMm = pdfWidthMm - 2 * marginHorizMm // 191.9 mm
-      const printableHeightMm = pdfHeightMm - (marginTopMm + marginBottomMm) // 253.4 mm
-
-      const targetWidthDom = targetEl.offsetWidth || 750
-      const maxPageDomH = Math.floor(targetWidthDom * (printableHeightMm / printableWidthMm))
-      const totalDomHeight = targetEl.scrollHeight || targetEl.offsetHeight
-
-      // 6. Algoritmo de corte inteligente de páginas (Smart Page Breaks)
-      const pageBreaks: { top: number; bottom: number }[] = []
-      let currentDomY = 0
-
-      while (currentDomY < totalDomHeight - 10) {
-        const idealSplitDomY = currentDomY + maxPageDomH
-
-        if (idealSplitDomY >= totalDomHeight) {
-          pageBreaks.push({ top: currentDomY, bottom: totalDomHeight })
-          break
-        }
-
-        let splitDomY = idealSplitDomY
-
-        for (let i = 0; i < blocks.length; i++) {
-          const block = blocks[i]
-          if (!block) continue
-
-          // Si el bloque cruza el límite de corte de la hoja
-          if (block.top < idealSplitDomY && block.bottom > idealSplitDomY) {
-            if (block.height <= maxPageDomH && block.top > currentDomY + 60) {
-              splitDomY = block.top
-
-              // Si el elemento inmediatamente anterior es un título de sección, no dejarlo huérfano
-              const prevBlock = i > 0 ? blocks[i - 1] : undefined
-              if (prevBlock && prevBlock.isTitle && prevBlock.top > currentDomY + 40) {
-                splitDomY = prevBlock.top
-              }
-            }
-            break
-          }
-
-          // Si el corte cae inmediatamente sobre un título de sección sin espacio para su texto
-          if (block.isTitle && block.top < idealSplitDomY && (idealSplitDomY - block.top) < 60) {
-            if (block.top > currentDomY + 60) {
-              splitDomY = block.top
-              break
-            }
-          }
-        }
-
-        if (splitDomY <= currentDomY + 40) {
-          splitDomY = idealSplitDomY
-        }
-
-        pageBreaks.push({ top: currentDomY, bottom: splitDomY })
-        currentDomY = splitDomY
+      const sheetEls = Array.from(tempContainer.querySelectorAll('.pdf-page-sheet')) as HTMLElement[]
+      if (sheetEls.length === 0) {
+        throw new Error('No se generaron páginas para exportar.')
       }
 
-      // 7. Renderizado en Canvas con alta resolución
-      const canvas = await html2canvas(targetEl, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: '#ffffff',
-        logging: false,
-        scrollX: 0,
-        scrollY: 0,
-      })
-
-      const canvasScale = canvas.width / targetWidthDom
-      const scaleMmPerPx = printableWidthMm / canvas.width
-
+      const pdfWidthMm = 215.9
+      const pdfHeightMm = 279.4
       const pdf = new jsPDF({
         unit: 'mm',
         format: 'letter',
         orientation: 'portrait',
       })
 
-      const totalPages = pageBreaks.length
-
-      for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
-        const pageBreak = pageBreaks[pageIdx]
-        if (!pageBreak) continue
-        const { top: sliceTopDom, bottom: sliceBottomDom } = pageBreak
-        const sliceTopCanvas = Math.round(sliceTopDom * canvasScale)
-        const sliceBottomCanvas = Math.min(canvas.height, Math.round(sliceBottomDom * canvasScale))
-        const sliceHCanvas = sliceBottomCanvas - sliceTopCanvas
-
-        if (sliceHCanvas <= 0) continue
-
-        const sliceCanvas = document.createElement('canvas')
-        sliceCanvas.width = canvas.width
-        sliceCanvas.height = sliceHCanvas
-
-        const ctx = sliceCanvas.getContext('2d')
-        if (ctx) {
-          ctx.fillStyle = '#ffffff'
-          ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height)
-          ctx.drawImage(
-            canvas,
-            0,
-            sliceTopCanvas,
-            canvas.width,
-            sliceHCanvas,
-            0,
-            0,
-            canvas.width,
-            sliceHCanvas
-          )
-        }
+      for (let pageIdx = 0; pageIdx < sheetEls.length; pageIdx++) {
+        const sheetEl = sheetEls[pageIdx]!
+        const pageCanvas = await html2canvas(sheetEl, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          width: PDF_SHEET_W_PX,
+          height: PDF_SHEET_H_PX,
+        })
 
         if (pageIdx > 0) {
           pdf.addPage('letter', 'portrait')
         }
 
-        const sliceImg = sliceCanvas.toDataURL('image/jpeg', 0.98)
-        const sliceHeightMm = sliceHCanvas * scaleMmPerPx
-
-        // Insertar imagen de contenido respetando margen formal
-        pdf.addImage(
-          sliceImg,
-          'JPEG',
-          marginHorizMm,
-          marginTopMm,
-          printableWidthMm,
-          sliceHeightMm
-        )
-
-        // Pie de página institucional formal en cada página
-        pdf.setFont('helvetica', 'normal')
-        pdf.setFontSize(7.5)
-        pdf.setTextColor(100, 116, 139)
-        const footerLeft = `Generado con CoreReports para ${companyName.value} — Folio: ${report.value.folio}`
-        const footerRight = `Página ${pageIdx + 1} de ${totalPages}`
-        pdf.text(footerLeft, marginHorizMm, pdfHeightMm - 7)
-        pdf.text(footerRight, pdfWidthMm - marginHorizMm - pdf.getTextWidth(footerRight), pdfHeightMm - 7)
+        const pageImg = pageCanvas.toDataURL('image/jpeg', 0.96)
+        // Cada hoja ya incluye su margen exacto de 1 cm (10 mm = 36 px) en los 4 lados y su cabecera con folio y página
+        pdf.addImage(pageImg, 'JPEG', 0, 0, pdfWidthMm, pdfHeightMm)
       }
 
       pdf.save(folioName)
@@ -1195,7 +1279,6 @@
     } catch (clientErr) {
       console.error('Error generando PDF en navegador:', clientErr)
 
-      // Fallback de emergencia al servidor solo si la captura en cliente falla
       try {
         const reportId = report.value.id || (report.value as any).idReporte || Number(route.params.id)
         const res = await client.get(`/reportes/${reportId}/pdf`, { responseType: 'blob' })
@@ -1409,35 +1492,6 @@
         return 'Desconocido'
     }
   }
-
-  const tecnicoUser = computed(() => {
-    if (!report.value || !report.value.creadoPor) return null
-    return users.value.find((u: any) => u.id === report.value!.creadoPor) || null
-  })
-
-  const tecnicoNombre = computed(() => {
-    if (tecnicoUser.value)
-      return `${tecnicoUser.value.nombre} ${tecnicoUser.value.apellidos}`.trim()
-    return getUserName(report.value?.creadoPor ?? null) || 'Técnico Especialista'
-  })
-
-  const tecnicoPuesto = computed(() => {
-    if (tecnicoUser.value?.puesto) return tecnicoUser.value.puesto
-    if (tecnicoUser.value) return getRoleText(tecnicoUser.value.rol)
-    return displayResponsableCargo.value || 'Especialista Técnico'
-  })
-
-  const tecnicoNumero = computed(() => {
-    return (
-      tecnicoUser.value?.numero_empleado ||
-      tecnicoUser.value?.num_empleado ||
-      String(tecnicoUser.value?.id || report.value?.creadoPor || '001').padStart(3, '0')
-    )
-  })
-
-  const tecnicoEmail = computed(() => {
-    return tecnicoUser.value?.email || empresa.value?.email || '—'
-  })
 
   const formatDateShort = (dateString: string) => {
     return formatLocalDateShort(dateString) || '---'
@@ -2176,7 +2230,7 @@
 
       <!-- Modal Vista Previa del PDF -->
       <div v-if="showPdfPreviewModal" class="modal-overlay">
-        <div class="modal-content" style="max-width: 860px; width: 95%; max-height: 94vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; background: #ffffff; border-radius: 8px; box-shadow: 0 20px 40px rgba(0,0,0,0.35);">
+        <div class="modal-content" style="max-width: 880px; width: 95%; max-height: 94vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; background: #ffffff; border-radius: 8px; box-shadow: 0 20px 40px rgba(0,0,0,0.35);">
           <header class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #e2e8f0; background: #ffffff; flex-shrink: 0;">
             <div style="display: flex; align-items: center; gap: 8px;">
               <Eye :size="18" style="color: #2563eb;" />
@@ -2202,7 +2256,7 @@
           >
             <div
               id="pdf-preview-sheet"
-              style="background: #ffffff; box-shadow: 0 4px 25px rgba(0,0,0,0.4); border-radius: 2px; width: 750px; max-width: 100%; margin: 0 auto; display: block;"
+              style="width: 780px; max-width: 100%; margin: 0 auto; display: block;"
               v-html="previewHtml"
             ></div>
           </div>
@@ -2339,181 +2393,8 @@
       </div>
     </div>
 
-    <!-- ===== PRINT-ONLY FORMAL DOCUMENT ===== -->
-    <div v-if="report" class="print-report-document">
-      <!-- HEADER -->
-      <table class="print-header-box">
-        <tr>
-          <td class="print-header-logo-td">
-            <img v-if="companyLogo" :src="companyLogo" alt="Logo empresa" class="print-logo-img" />
-            <div v-else class="print-logo-fallback">{{ companyName.substring(0, 4).toUpperCase() }}</div>
-          </td>
-          <td class="print-header-info-td">
-            <div class="print-company-name">{{ companyName }}</div>
-            <div class="print-folio-bar">{{ report.folio }}</div>
-            <div class="print-subtitle">
-              REPORTE DE MANTENIMIENTO / ORDEN DE TRABAJO {{ report.categoria ? `(${report.categoria.toUpperCase()})` : '' }}
-            </div>
-          </td>
-        </tr>
-      </table>
-
-      <!-- DATOS GENERALES -->
-      <div class="print-section">
-        <h2 class="print-section-title">DATOS GENERALES</h2>
-        <table class="print-datos-table">
-          <tr>
-            <td style="width: 50%;"><strong>Responsable:</strong> {{ tecnicoNombre }}</td>
-            <td style="width: 50%;"><strong>OT/OC/Ticket:</strong> {{ getOrigenDetails().folio }}</td>
-          </tr>
-          <tr>
-            <td><strong>Puesto:</strong> {{ tecnicoPuesto }}</td>
-            <td><strong>Área:</strong> {{ areaName }}</td>
-          </tr>
-          <tr>
-            <td><strong>No. Empleado:</strong> {{ tecnicoNumero }}</td>
-            <td><strong>Responsable de Área:</strong> {{ displayResponsableNombre }}</td>
-          </tr>
-          <tr>
-            <td><strong>Fecha:</strong> {{ formatDateShort(report.fechaElaboracion) }}</td>
-            <td></td>
-          </tr>
-          <tr>
-            <td><strong>Correos:</strong> {{ tecnicoEmail }}</td>
-            <td></td>
-          </tr>
-        </table>
-      </div>
-
-      <hr class="print-hr" />
-
-      <!-- FALLA REPORTADA -->
-      <div class="print-section" v-if="report.fallaReportada">
-        <h2 class="print-section-title">DESCRIPCIÓN DE LA FALLA REPORTADA</h2>
-        <div class="print-text-paragraphs">
-          <p
-            v-for="(p, i) in splitParagraphs(report.fallaReportada)"
-            :key="'falla-' + i"
-            class="print-paragraph"
-          >
-            {{ p }}
-          </p>
-        </div>
-      </div>
-
-      <!-- DESCRIPCIÓN DEL SERVICIO -->
-      <div class="print-section">
-        <h2 class="print-section-title">DESCRIPCIÓN DEL SERVICIO</h2>
-        <div class="print-text-paragraphs">
-          <p
-            v-for="(p, i) in splitParagraphs(report.desarrolloActividades || 'Sin descripción de actividades.')"
-            :key="'des-' + i"
-            class="print-paragraph"
-          >
-            {{ p }}
-          </p>
-        </div>
-      </div>
-
-      <!-- CONCLUSIÓN DEL SERVICIO -->
-      <div class="print-section">
-        <h2 class="print-section-title">CONCLUSIÓN DEL SERVICIO</h2>
-        <div class="print-text-paragraphs">
-          <p
-            v-for="(p, i) in splitParagraphs(
-              report.conclusionTrabajo ||
-                (report.estatusReporte === 'Cerrado / Trabajo Finalizado'
-                  ? 'Trabajo finalizado satisfactoriamente.'
-                  : 'Trabajo en proceso, pendiente de finalizar.')
-            )"
-            :key="'con-' + i"
-            class="print-paragraph"
-          >
-            {{ p }}
-          </p>
-        </div>
-      </div>
-
-      <!-- TIEMPOS -->
-      <div class="print-section">
-        <p class="print-text" style="margin-top: 0.5rem; margin-bottom: 0.8rem;">
-          <strong>Tiempos:</strong> &nbsp;&nbsp;&nbsp;&nbsp;
-          <strong>Inicio:</strong> {{ formatTimeOnly(report.fechaHoraInicio) }}
-          &nbsp;&nbsp;&nbsp;&nbsp;
-          <strong>Fin:</strong> {{ formatTimeOnly(report.fechaHoraFin) }}
-          &nbsp;&nbsp;&nbsp;&nbsp;
-          <strong>Total:</strong> {{ totalHours }}
-        </p>
-      </div>
-
-      <!-- MATERIALES -->
-      <div class="print-section" v-if="report.materiales && report.materiales.length > 0">
-        <h2 class="print-section-title">MATERIALES UTILIZADOS</h2>
-        <table class="print-table">
-          <thead>
-            <tr>
-              <th>Item</th>
-              <th>Descripción</th>
-              <th>Cantidad</th>
-              <th>Unidad</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(mat, idx) in report.materiales" :key="mat.idItem">
-              <td>{{ Number(idx) + 1 }}</td>
-              <td>{{ mat.material }}</td>
-              <td>{{ mat.cantidad }}</td>
-              <td>{{ mat.unidad }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- EVIDENCIA FOTOGRÁFICA -->
-      <div class="print-section">
-        <h2 class="print-section-title">EVIDENCIA FOTOGRÁFICA</h2>
-        <div
-          class="print-evidence-grid"
-          v-if="report.evidenciaFotografica && report.evidenciaFotografica.length > 0"
-        >
-          <div
-            class="print-evidence-item"
-            v-for="(item, idx) in report.evidenciaFotografica"
-            :key="idx"
-          >
-            <img
-              v-if="isImageEvidence(item)"
-              :src="item.url"
-              alt="Evidencia"
-              class="print-evidence-img"
-            />
-            <p v-else class="print-evidence-comment">
-              <strong>Documento:</strong> {{ item.nombre || item.url }}
-            </p>
-            <p class="print-evidence-comment">{{ item.comentario }}</p>
-          </div>
-        </div>
-        <p class="print-text print-empty-state" v-else>
-          No se tomaron evidencias fotográficas para este reporte.
-        </p>
-      </div>
-
-      <!-- FOOTER / SIGNATURES -->
-      <div class="print-signatures">
-        <div class="print-sig-block">
-          <p class="print-sig-label">Revisó:</p>
-          <div class="print-sig-line"></div>
-          <p class="print-sig-sublabel">NOMBRE Y FIRMA</p>
-        </div>
-        <div class="print-sig-block">
-          <p class="print-sig-label">Elaboró:</p>
-          <div class="print-sig-line"></div>
-          <p class="print-sig-sublabel">NOMBRE Y FIRMA</p>
-        </div>
-      </div>
-
-      <p class="print-footer-note">Generado con coreReports® para {{ companyName }}</p>
-    </div>
+    <!-- ===== PRINT-ONLY FORMAL DOCUMENT (UNIFICADO CON CABECERA REPETIBLE Y MARGEN 1 CM) ===== -->
+    <div v-if="report" class="print-report-document" v-html="printPagesHtml"></div>
 
     <!-- Editor de fotos estilo WhatsApp Web -->
     <EvidenceImageEditorModal
@@ -3460,12 +3341,16 @@
 
   @media print {
     @page {
-      margin: 2.5cm;
+      size: letter portrait;
+      margin: 10mm;
     }
 
     body {
       padding: 0;
       margin: 0;
+      background: #ffffff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
 
     *,
@@ -3474,232 +3359,38 @@
       box-sizing: border-box;
     }
 
-    /* Hide the entire on-screen layout */
-    .page-container-detail-report {
+    /* Hide the entire on-screen layout and modals */
+    .page-container-detail-report,
+    .modal-overlay {
       display: none !important;
     }
 
-    /* Show the formal print document */
+    /* Show the formal paginated print document */
     .print-report-document {
       display: block !important;
       font-family: Arial, Helvetica, sans-serif;
-      color: #000;
-      font-size: 11pt;
-      line-height: 1.4;
+      color: #0f172a;
       padding: 0;
       margin: 0;
       width: 100%;
       max-width: 100%;
-      box-sizing: border-box;
     }
 
-    /* Header */
-    .print-header-box {
-      width: 100%;
-      border-collapse: collapse;
-      border: 2px solid #000;
-      margin-bottom: 1.5rem;
-    }
-    .print-header-logo-td {
-      width: 28%;
-      border-right: 2px solid #000;
-      text-align: center;
-      vertical-align: middle;
-      padding: 0.5rem;
-    }
-    .print-logo-img {
-      max-width: 95%;
-      max-height: 80px;
-      object-fit: contain;
-      display: block;
-      margin: 0 auto;
-    }
-    .print-logo-fallback {
-      font-size: 16pt;
-      font-weight: 700;
-      color: #000;
-    }
-    .print-header-info-td {
-      width: 72%;
-      padding: 0;
-      vertical-align: middle;
-      text-align: center;
-    }
-    .print-company-name {
-      font-size: 13pt;
-      font-weight: 700;
-      padding: 0.5rem;
-      border-bottom: 2px solid #000;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .print-folio-bar {
-      background: #9ca3af;
-      color: #fff;
-      font-size: 11pt;
-      font-weight: 700;
-      padding: 0.25rem 1rem;
-      border-bottom: 2px solid #000;
-      letter-spacing: 0.5px;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .print-subtitle {
-      font-size: 9.5pt;
-      font-weight: 700;
-      padding: 0.35rem;
-      text-transform: uppercase;
+    .print-report-document :deep(.pdf-page-sheet) {
+      width: 100% !important;
+      height: auto !important;
+      min-height: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+      page-break-after: always;
+      break-after: page;
     }
 
-    /* Sections */
-    .print-section {
-      margin-bottom: 1.25rem;
-    }
-    .print-section-title {
-      font-size: 10pt;
-      font-weight: 700;
-      text-transform: uppercase;
-      margin: 0 0 0.4rem 0;
-      color: #000;
-      letter-spacing: 0.5px;
-    }
-
-    /* Datos generales table */
-    .print-datos-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 9.5pt;
-      margin-bottom: 0.5rem;
-    }
-    .print-datos-table td {
-      padding: 0.15rem 0.3rem;
-      vertical-align: top;
-      color: #000;
-    }
-
-    .print-hr {
-      border: none;
-      border-top: 2px solid #000;
-      margin: 1.2rem 0;
-    }
-
-    .print-text {
-      font-size: 10pt;
-      white-space: pre-wrap;
-      margin: 0;
-    }
-    .print-text-paragraphs {
-      margin-top: 0.35rem;
-      margin-bottom: 1.1rem;
-    }
-    .print-paragraph {
-      font-size: 9.5pt;
-      line-height: 1.55;
-      color: #1e293b;
-      text-align: justify;
-      text-justify: inter-word;
-      margin: 0 0 11px 0;
-    }
-    .print-paragraph:last-child {
-      margin-bottom: 0;
-    }
-    .print-empty-state {
-      color: #555;
-      font-style: italic;
-      padding-top: 0.5rem;
-    }
-
-    /* Materials table */
-    .print-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 10pt;
-      margin-top: 0.5rem;
-    }
-    .print-table th,
-    .print-table td {
-      border: 1px solid #333;
-      padding: 0.4rem 0.6rem;
-      text-align: left;
-    }
-    .print-table th {
-      background: #f0f0f0;
-      font-weight: 700;
-    }
-
-    /* Signatures */
-    .print-signatures {
-      display: flex;
-      justify-content: space-between;
-      margin-top: 6rem;
-      gap: 4rem;
-    }
-    .print-sig-block {
-      flex: 1;
-    }
-    .print-sig-label {
-      font-size: 10pt;
-      font-weight: 700;
-      margin: 0 0 2rem 0;
-    }
-    .print-sig-line {
-      border-bottom: 1px solid #000;
-      width: 100%;
-      margin-bottom: 0.25rem;
-    }
-    .print-sig-sublabel {
-      font-size: 8pt;
-      text-align: center;
-      font-weight: 600;
-      margin: 0;
-      letter-spacing: 1px;
-    }
-
-    .print-footer-note {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      text-align: center;
-      font-size: 8pt;
-      color: #777;
-      margin: 0;
-      padding-top: 10px;
-      background: white; /* To mask content underneath slightly */
-      font-style: italic;
-    }
-
-    /* Evidence grid for print */
-    .print-evidence-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      margin-top: 0.5rem;
-    }
-    .print-evidence-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      page-break-inside: avoid;
-      margin-bottom: 1rem;
-    }
-    .print-evidence-img {
-      max-width: 100%;
-      max-height: 9cm; /* Large enough, but preventing overflow */
-      height: auto;
-      object-fit: contain; /* Prevents cropping */
-      border: 1px solid #000;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .print-evidence-comment {
-      margin-top: 0.5rem;
-      font-size: 10pt;
-      text-align: center;
-      width: 100%;
-      max-width: 15cm;
-      white-space: pre-wrap;
-      word-wrap: break-word;
+    .print-report-document :deep(.pdf-page-sheet:last-child) {
+      page-break-after: auto;
+      break-after: auto;
     }
   }
 </style>
