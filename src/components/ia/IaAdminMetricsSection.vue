@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { ref, onMounted, watch } from 'vue'
+  import { ref, computed, onMounted, watch } from 'vue'
   import {
     Sparkles,
     AlertTriangle,
@@ -13,6 +13,7 @@
   import { getToken } from '../../api/session'
   import { appBase } from '../../utils/basePath'
 
+  const props = defineProps<{ selectedTechnician?: number | null }>()
   const iaActiva = ref(false)
   const loading = ref(false)
   const processingQueue = ref(false)
@@ -145,6 +146,17 @@
     const hrs = (min / 60).toFixed(1)
     return `${hrs} hrs`
   }
+
+  const visibleSaturacion = computed(() => {
+    const list = data.value?.auditoria?.saturacion_tecnicos ?? []
+    if (!props.selectedTechnician) return list
+    return list.filter((t: any) => Number(t.tecnico_id) === Number(props.selectedTechnician))
+  })
+  const visibleKpisTecnicos = computed(() => {
+    const list = data.value?.kpis_tecnicos ?? []
+    if (!props.selectedTechnician) return list
+    return list.filter((k: any) => Number(k.tecnico_id) === Number(props.selectedTechnician))
+  })
 
   onMounted(fetchMetrics)
   watch(selectedMes, fetchMetrics)
@@ -309,11 +321,11 @@
           </div>
         </div>
         <div
-          v-if="data.auditoria?.saturacion_tecnicos?.length"
+          v-if="visibleSaturacion.length"
           class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
         >
           <div
-            v-for="t in data.auditoria.saturacion_tecnicos"
+            v-for="t in visibleSaturacion"
             :key="t.tecnico_id"
             class="flex items-center justify-between gap-2 p-3 rounded-lg border"
             :class="
@@ -435,12 +447,12 @@
               <th class="px-4 py-3">Técnico</th>
               <th class="px-4 py-3 text-center">Volumen</th>
               <th class="px-4 py-3">MTTR por especialidad</th>
-              <th class="px-4 py-3 text-center">FTFR (1ª visita)</th>
+              <th class="px-4 py-3 text-center">Cierre sin reincidencia</th>
               <th class="px-4 py-3 text-center">Cierre definitivo</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100">
-            <tr v-for="k in data.kpis_tecnicos" :key="k.tecnico_id" class="hover:bg-gray-50/70">
+            <tr v-for="k in visibleKpisTecnicos" :key="k.tecnico_id" class="hover:bg-gray-50/70">
               <td class="px-4 py-3 font-semibold text-gray-900">
                 {{ k.nombre }}
                 <span
@@ -471,28 +483,36 @@
                 <span
                   class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold"
                   :class="
-                    k.ftfr_pct >= 85
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : k.ftfr_pct >= 70
-                        ? 'bg-amber-100 text-amber-700'
-                        : 'bg-red-100 text-red-700'
+                    k.ftfr_pct === null || k.ftfr_pct === undefined
+                      ? 'bg-gray-100 text-gray-500'
+                      : k.ftfr_pct >= 85
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : k.ftfr_pct >= 70
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-red-100 text-red-700'
                   "
                 >
-                  {{ k.ftfr_pct }}%
+                  {{ k.ftfr_pct !== null && k.ftfr_pct !== undefined ? `${k.ftfr_pct}%` : 'N/D' }}
                 </span>
               </td>
               <td class="px-4 py-3 text-center">
                 <span
                   class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold"
                   :class="
-                    k.tasa_cierre_definitivo_pct >= 90
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : k.tasa_cierre_definitivo_pct >= 75
-                        ? 'bg-amber-100 text-amber-700'
-                        : 'bg-red-100 text-red-700'
+                    k.tasa_cierre_definitivo_pct === null || k.tasa_cierre_definitivo_pct === undefined
+                      ? 'bg-gray-100 text-gray-500'
+                      : k.tasa_cierre_definitivo_pct >= 90
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : k.tasa_cierre_definitivo_pct >= 75
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-red-100 text-red-700'
                   "
                 >
-                  {{ k.tasa_cierre_definitivo_pct }}%
+                  {{
+                    k.tasa_cierre_definitivo_pct !== null && k.tasa_cierre_definitivo_pct !== undefined
+                      ? `${k.tasa_cierre_definitivo_pct}%`
+                      : 'N/D'
+                  }}
                 </span>
                 <div
                   v-if="k.parches_injustificados > 0 || k.parches_justificados > 0"
@@ -502,7 +522,7 @@
                 </div>
               </td>
             </tr>
-            <tr v-if="!data.kpis_tecnicos?.length">
+            <tr v-if="!visibleKpisTecnicos.length">
               <td colspan="5" class="px-4 py-6 text-center text-xs text-gray-400">
                 Sin cierres registrados en este periodo para calcular KPIs.
               </td>

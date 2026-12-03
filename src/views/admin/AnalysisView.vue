@@ -84,7 +84,7 @@
                 : 'text-red-600'
           "
         >
-          {{ slaPercentage ?? 0 }}%
+          {{ slaPercentage !== null ? `${slaPercentage}%` : 'N/D' }}
         </p>
         <span
           class="trend-indicator text-xs font-medium px-2 py-1 rounded w-fit"
@@ -106,7 +106,10 @@
           MTTR Sol. Fallas
         </h3>
         <p class="card-value text-4xl font-extrabold text-gray-900 mb-2">
-          {{ mttrAvg.toFixed(1) }} <span class="text-lg font-medium text-gray-500">hrs</span>
+          <template v-if="mttrAvg !== null">
+            {{ mttrAvg.toFixed(1) }} <span class="text-lg font-medium text-gray-500">hrs</span>
+          </template>
+          <span v-else class="text-gray-400 font-medium">N/D</span>
         </p>
         <span
           class="trend-indicator text-xs font-medium px-2 py-1 rounded w-fit bg-red-100 text-red-700"
@@ -152,7 +155,7 @@
                 : 'text-emerald-600'
           "
         >
-          {{ percentRework ?? 0 }}%
+          {{ percentRework !== null ? `${percentRework}%` : 'N/D' }}
         </p>
         <span
           class="trend-indicator text-xs font-medium px-2 py-1 rounded w-fit"
@@ -434,7 +437,7 @@
                     : 'text-emerald-600 font-bold'
               "
             >
-              {{ ftfrPercentage ?? 0 }}%
+              {{ ftfrPercentage !== null ? `${ftfrPercentage}%` : 'N/D' }}
             </p>
           </div>
           <!-- OT Conformidad -->
@@ -461,7 +464,7 @@
                     : 'text-gray-900 font-bold'
               "
             >
-              {{ percentConformity ?? 0 }}%
+              {{ percentConformity !== null ? `${percentConformity}%` : 'N/D' }}
             </p>
           </div>
           <!-- OT Descartadas -->
@@ -488,7 +491,7 @@
                     : 'text-gray-500 font-bold'
               "
             >
-              {{ percentDiscarded ?? 0 }}%
+              {{ percentDiscarded !== null ? `${percentDiscarded}%` : 'N/D' }}
             </p>
           </div>
           <!-- OT Abiertas -->
@@ -515,7 +518,7 @@
                     : 'text-gray-500 font-bold'
               "
             >
-              {{ percentOpen ?? 0 }}%
+              {{ percentOpen !== null ? `${percentOpen}%` : 'N/D' }}
             </p>
           </div>
         </div>
@@ -654,7 +657,7 @@
     </section>
 
     <!-- Módulo opcional de Inteligencia Operativa IA (solo visible si ia_activa = 1) -->
-    <IaAdminMetricsSection />
+    <IaAdminMetricsSection :selected-technician="selectedTechnician" />
   </div>
 </template>
 
@@ -668,6 +671,19 @@
   import type { Ticket } from '../../data/mockTickets'
   import type { Service } from '../../data/mockServicios'
   import { parseLocalDate, stripUtcSuffix, utcALocal } from '../../utils/reportMeta'
+  import {
+    buildReportsByOrigin,
+    calcConformityPercent,
+    calcFtfrPercent,
+    calcHoursByTechnician,
+    calcMttrByTicket,
+    calcOpenOriginPercent,
+    calcReworkPercent,
+    calcSlaCompliance,
+    isDiscardedStatus,
+    largestRemainderPercents,
+    toTs,
+  } from '../../utils/analyticsMetrics'
   import html2pdf from 'html2pdf.js'
   import IaAdminMetricsSection from '../../components/ia/IaAdminMetricsSection.vue'
 
@@ -906,6 +922,8 @@
             estatus: ticketStatusLabel(rawStatus),
             fechaSolicitud: t.fecha_solicitud ? stripUtcSuffix(t.fecha_solicitud) : utcALocal(t.created_at),
             fechaAtencion: stripUtcSuffix(t.fecha_atencion || ''),
+            fechaLimite: t.fecha_limite ? stripUtcSuffix(t.fecha_limite) : '',
+            slaHoras: t.sla_horas ? Number(t.sla_horas) : null,
             atendio: '',
           } as any
         })
@@ -1115,7 +1133,14 @@
     return myReports.value.filter(r => r.tipoReporte === 'Libre').length
   })
 
-  // totalHoras: Sum diff between fechaHoraInicio and fechaHoraFin across reports
+  // Historial completo de reportes por origen (sin filtrar por periodo ni técnico)
+  const reportsByOrigin = computed(() => buildReportsByOrigin(baseReports.value))
+
+  const hoursByTechnician = computed(() =>
+    calcHoursByTechnician(myReports.value, selectedTechnician.value)
+  )
+
+  // totalHoras: derivado directamente de hoursByTechnician para cuadrar con la gráfica 8.2
   const totalHoras = computed(() => {
     if (
       !hasLoadedRealData.value &&
@@ -1123,167 +1148,83 @@
       analyticsData.value?.horas_hombre?.horas
     )
       return parseFloat(analyticsData.value.horas_hombre.horas) || 0
-    let hl = 0
-    myReports.value.forEach((report: Reporte) => {
-      if (
-        report.estatusReporte !== 'Descartado / Cancelado' &&
-        report.fechaHoraInicio &&
-        report.fechaHoraFin
-      ) {
-        const start = parseLocalDate(report.fechaHoraInicio)?.getTime() ?? NaN
-        const end = parseLocalDate(report.fechaHoraFin)?.getTime() ?? NaN
-        if (!isNaN(start) && !isNaN(end) && end > start) {
-          const duration = (end - start) / (1000 * 60 * 60)
-          hl += duration * (report.ejecutoresIds?.length || 1)
-        }
-      }
+    let sum = 0
+    hoursByTechnician.value.forEach(h => {
+      sum += h
     })
-    return hl
+    return sum
   })
 
-  // Times
-  const mttrAvg = computed(() => {
+  // MTTR por ticket correctivo resuelto (inicio del 1er reporte -> fin del cierre)
+  const mttrAvg = computed<number | null>(() => {
     if (
       !hasLoadedRealData.value &&
       timeFilter.value === 'Histórico' &&
-      analyticsData.value?.mttr?.mttr_horas
-    )
-      return parseFloat(analyticsData.value.mttr.mttr_horas) || 0
-    let totalHrs = 0
-    let count = 0
-    myReports.value.forEach(r => {
-      if (r.categoria === 'Mantenimiento Correctivo' && r.fechaHoraInicio && r.fechaHoraFin) {
-        const start = parseLocalDate(r.fechaHoraInicio)?.getTime() ?? NaN
-        const end = parseLocalDate(r.fechaHoraFin)?.getTime() ?? NaN
-        if (!isNaN(start) && !isNaN(end) && end > start) {
-          totalHrs += (end - start) / (1000 * 60 * 60)
-          count++
-        }
-      }
-    })
-    return count > 0 ? totalHrs / count : 0
+      analyticsData.value?.mttr?.mttr_horas !== undefined &&
+      analyticsData.value?.mttr?.mttr_horas !== null
+    ) {
+      const v = parseFloat(analyticsData.value.mttr.mttr_horas)
+      return Number.isNaN(v) ? null : v
+    }
+    return calcMttrByTicket(myTickets.value, reportsByOrigin.value)
   })
 
+  // T. Atención: solicitud del ticket -> inicio del primer reporte
   const attentionTimeAvg = computed(() => {
     let totalHrs = 0
     let count = 0
-    myReports.value.forEach(r => {
-      if (
-        (r.tipoReporte === 'Ticket' || r.tipoReporte === 'Servicio Programado') &&
-        r.fechaHoraInicio &&
-        r.fechaHoraFin
-      ) {
-        const start = parseLocalDate(r.fechaHoraInicio)?.getTime() ?? NaN
-        const end = parseLocalDate(r.fechaHoraFin)?.getTime() ?? NaN
-        if (!isNaN(start) && !isNaN(end) && end > start) {
-          totalHrs += (end - start) / (1000 * 60 * 60)
-          count++
-        }
+    myTickets.value.forEach((ticket: any) => {
+      const sol = toTs(ticket.fechaSolicitud)
+      const history = (reportsByOrigin.value.get(`Ticket-${ticket.id}`) ?? []).filter(
+        r => !isDiscardedStatus(r.estatusReporte)
+      )
+      const firstStart = history.length > 0 ? toTs(history[0].fechaHoraInicio || history[0].fechaElaboracion) : 0
+      if (sol && firstStart && firstStart >= sol) {
+        totalHrs += (firstStart - sol) / 3_600_000
+        count++
       }
     })
     return count > 0 ? totalHrs / count : 0
   })
 
-  // Distribution Counts
+  // Distribution Counts (mismo conjunto: reportes no descartados en myReports)
+  const validDistributionReports = computed(() =>
+    myReports.value.filter(r => !isDiscardedStatus(r.estatusReporte))
+  )
   const countPreventive = computed(
-    () => myReports.value.filter(r => r.categoria === 'Mantenimiento Preventivo').length
+    () => validDistributionReports.value.filter(r => r.categoria === 'Mantenimiento Preventivo').length
   )
   const countCorrective = computed(
-    () => myReports.value.filter(r => r.categoria === 'Mantenimiento Correctivo').length
+    () => validDistributionReports.value.filter(r => r.categoria === 'Mantenimiento Correctivo').length
   )
   const countDiagnostico = computed(
-    () => myReports.value.filter(r => r.categoria === 'Diagnóstico').length
+    () => validDistributionReports.value.filter(r => r.categoria === 'Diagnóstico').length
   )
   const countInstalacion = computed(
-    () => myReports.value.filter(r => r.categoria === 'Instalación').length
+    () => validDistributionReports.value.filter(r => r.categoria === 'Instalación').length
   )
-  const countMejora = computed(() => myReports.value.filter(r => r.categoria === 'Mejora').length)
+  const countMejora = computed(
+    () => validDistributionReports.value.filter(r => r.categoria === 'Mejora').length
+  )
 
-  // Percentages
-  const percentPreventive = computed(() => {
-    if (myReports.value.length === 0) return 0
-    return Math.round((countPreventive.value / myReports.value.length) * 100)
-  })
-  const percentCorrective = computed(() => {
-    if (myReports.value.length === 0) return 0
-    return Math.round((countCorrective.value / myReports.value.length) * 100)
-  })
-  const percentInstalacion = computed(() => {
-    if (myReports.value.length === 0) return 0
-    return Math.round((countInstalacion.value / myReports.value.length) * 100)
-  })
-  const percentMejora = computed(() => {
-    if (myReports.value.length === 0) return 0
-    return Math.round((countMejora.value / myReports.value.length) * 100)
-  })
-  const percentOpen = computed(() => {
-    if (myReports.value.length === 0) return null
-    const count = myReports.value.filter(
-      r => r.estatusReporte === 'Abierto / Trabajo Parcial'
-    ).length
-    return Math.round((count / myReports.value.length) * 100)
-  })
+  const distributionPercents = computed(() =>
+    largestRemainderPercents([
+      countPreventive.value,
+      countCorrective.value,
+      countDiagnostico.value,
+      countInstalacion.value,
+      countMejora.value,
+    ])
+  )
+  const percentPreventive = computed(() => distributionPercents.value[0] ?? 0)
+  const percentCorrective = computed(() => distributionPercents.value[1] ?? 0)
+  const percentDiagnosisFallas = computed(() => distributionPercents.value[2] ?? 0)
+  const percentInstalacion = computed(() => distributionPercents.value[3] ?? 0)
+  const percentMejora = computed(() => distributionPercents.value[4] ?? 0)
 
-  const slaComplianceData = computed(() => {
-    let insideSLA = 0
-    let totalResolved = 0
+  const percentOpen = computed(() => calcOpenOriginPercent(myReports.value, reportsByOrigin.value))
 
-    const SLA_WINDOWS = {
-      Alta: 24,
-      Media: 48,
-      Baja: 72,
-    }
-
-    myTickets.value.forEach(ticket => {
-      const reports = myReports.value.filter(
-        r => r.tipoReporte === 'Ticket' && Number(r.origenDatosId) === Number(ticket.id)
-      )
-      const hasFinalizedReport = reports.some(
-        r => r.estatusReporte === 'Cerrado / Trabajo Finalizado'
-      )
-
-      if (ticket.estatus === 'Resuelto' || ticket.estatus === 'Cerrado' || hasFinalizedReport) {
-        totalResolved++
-
-        // For resolution time, we use the last report's finish time or ticket.fechaAtencion
-        let resolutionTimestamp = 0
-
-        if (reports.length > 0) {
-          const sortedReports = [...reports].sort(
-            (a, b) =>
-              (parseLocalDate(b.fechaHoraFin || b.fechaElaboracion)?.getTime() ?? 0) -
-              (parseLocalDate(a.fechaHoraFin || a.fechaElaboracion)?.getTime() ?? 0)
-          )
-          const lastReport = sortedReports[0]
-          if (lastReport) {
-            resolutionTimestamp =
-              parseLocalDate(lastReport.fechaHoraFin || lastReport.fechaElaboracion)?.getTime() ?? 0
-          }
-        } else if (ticket.fechaAtencion) {
-          resolutionTimestamp = parseLocalDate(ticket.fechaAtencion)?.getTime() ?? 0
-        }
-
-        const requestTimestamp = parseLocalDate(ticket.fechaSolicitud)?.getTime() ?? 0
-
-        if (resolutionTimestamp && requestTimestamp) {
-          const diffHours = (resolutionTimestamp - requestTimestamp) / (1000 * 60 * 60)
-          const maxWindow = SLA_WINDOWS[ticket.prioridad] || 48
-
-          if (diffHours <= maxWindow) {
-            insideSLA++
-          }
-        } else {
-          insideSLA++
-        }
-      }
-    })
-
-    return {
-      percentage: totalResolved > 0 ? Math.round((insideSLA / totalResolved) * 100) : null,
-      totalResolved,
-      insideSLA,
-    }
-  })
+  const slaComplianceData = computed(() => calcSlaCompliance(myTickets.value, reportsByOrigin.value))
 
   const slaPercentage = computed(() => {
     if (
@@ -1293,38 +1234,22 @@
       Array.isArray(analyticsData.value.sla) &&
       analyticsData.value.sla.length
     ) {
-      const avg =
-        analyticsData.value.sla.reduce(
-          (acc: any, cur: any) => acc + parseFloat(cur.cumplimiento || 0),
-          0
-        ) / analyticsData.value.sla.length
-      return Math.round(avg * 100)
+      let sumCumplidos = 0
+      let sumTotal = 0
+      for (const cur of analyticsData.value.sla) {
+        const tot = Number(cur.total || 0)
+        const cumpl = cur.cumplidos !== undefined ? Number(cur.cumplidos) : Number(cur.cumplimiento || 0) * tot
+        sumCumplidos += cumpl
+        sumTotal += tot
+      }
+      return sumTotal > 0 ? Math.round((sumCumplidos / sumTotal) * 100) : null
     }
     return slaComplianceData.value.percentage
   })
 
-  const ftfrPercentage = computed(() => {
-    let firstTimeFixes = 0
-    let totalResolved = 0
-
-    myTickets.value.forEach(ticket => {
-      const reports = myReports.value.filter(
-        r => r.tipoReporte === 'Ticket' && Number(r.origenDatosId) === Number(ticket.id)
-      )
-      const hasFinalizedReport = reports.some(
-        r => r.estatusReporte === 'Cerrado / Trabajo Finalizado'
-      )
-
-      if (ticket.estatus === 'Resuelto' || ticket.estatus === 'Cerrado' || hasFinalizedReport) {
-        totalResolved++
-        if (reports.length === 1) {
-          firstTimeFixes++
-        }
-      }
-    })
-
-    return totalResolved > 0 ? Math.round((firstTimeFixes / totalResolved) * 100) : null
-  })
+  const ftfrPercentage = computed(() =>
+    calcFtfrPercent(myTickets.value, reportsByOrigin.value).percentage
+  )
 
   // Phase 7 KPI Calculations
 
@@ -1333,11 +1258,12 @@
     let totalHrs = 0
     let count = 0
     myReports.value.forEach(r => {
+      if (isDiscardedStatus(r.estatusReporte)) return
       if (r.horaSalidaBase && r.horaRegresoABase) {
-        const start = parseLocalDate(r.horaSalidaBase)?.getTime() ?? NaN
-        const end = parseLocalDate(r.horaRegresoABase)?.getTime() ?? NaN
-        if (!isNaN(start) && !isNaN(end) && end > start) {
-          totalHrs += (end - start) / (1000 * 60 * 60)
+        const start = toTs(r.horaSalidaBase)
+        const end = toTs(r.horaRegresoABase)
+        if (start && end && end > start) {
+          totalHrs += (end - start) / 3_600_000
           count++
         }
       }
@@ -1350,11 +1276,12 @@
     let totalHrs = 0
     let count = 0
     myReports.value.forEach(r => {
+      if (isDiscardedStatus(r.estatusReporte)) return
       if (r.categoria === 'Diagnóstico' && r.fechaHoraInicio && r.fechaHoraFin) {
-        const start = parseLocalDate(r.fechaHoraInicio)?.getTime() ?? NaN
-        const end = parseLocalDate(r.fechaHoraFin)?.getTime() ?? NaN
-        if (!isNaN(start) && !isNaN(end) && end > start) {
-          totalHrs += (end - start) / (1000 * 60 * 60)
+        const start = toTs(r.fechaHoraInicio)
+        const end = toTs(r.fechaHoraFin)
+        if (start && end && end > start) {
+          totalHrs += (end - start) / 3_600_000
           count++
         }
       }
@@ -1362,85 +1289,21 @@
     return count > 0 ? totalHrs / count : 0
   })
 
-  // 3. % de Diagnóstico de Fallas (Solo a no programados = Tickets + Libres)
-  const percentDiagnosisFallas = computed(() => {
-    const nonProgrammedReports = myReports.value.filter(
-      r => r.tipoReporte !== 'Servicio Programado'
-    )
-    if (nonProgrammedReports.length === 0) return 0
-    const diagnosisCount = nonProgrammedReports.filter(r => r.categoria === 'Diagnóstico').length
-    return Math.round((diagnosisCount / nonProgrammedReports.length) * 100)
-  })
-
-  // 4. % de Retrabajos (Only on Tickets / Servicios Programados)
-  const percentRework = computed(() => {
-    const requestedWork = myReports.value.filter(
-      r => r.tipoReporte === 'Ticket' || r.tipoReporte === 'Servicio Programado'
-    )
-    if (requestedWork.length === 0) return null
-    const originCounts = new Map<string, number>()
-    requestedWork.forEach(r => {
-      if (r.origenDatosId) {
-        const key = `${r.tipoReporte}-${r.origenDatosId}`
-        originCounts.set(key, (originCounts.get(key) || 0) + 1)
-      }
-    })
-    const reworkCount = requestedWork.filter(r => {
-      if (r.esRetrabajo) return true
-      if (!r.origenDatosId) return false
-      const key = `${r.tipoReporte}-${r.origenDatosId}`
-      return (originCounts.get(key) || 0) >= 2
-    }).length
-    return Math.round((reworkCount / requestedWork.length) * 100)
-  })
+  // 4. % de Retrabajos (solo bandera explícita o reporte posterior a un cierre del mismo origen)
+  const percentRework = computed(() => calcReworkPercent(myReports.value, reportsByOrigin.value))
 
   // 5. % de OT Descartadas
   const percentDiscarded = computed(() => {
     if (myReports.value.length === 0) return null
-    const discardedCount = myReports.value.filter(
-      r => r.estatusReporte === 'Descartado / Cancelado'
-    ).length
+    const discardedCount = myReports.value.filter(r => isDiscardedStatus(r.estatusReporte)).length
     return Math.round((discardedCount / myReports.value.length) * 100)
   })
 
-  // 6. % de OT Cerradas de Conformidad (encuesta calificacion >= 8 / closed reports WITH survey)
-  const percentConformity = computed(() => {
-    const closedReportsWithSurvey = baseEncuestas.value.filter(e =>
-      myReports.value.some(
-        r => r.idReporte === e.idReporte && r.estatusReporte === 'Cerrado / Trabajo Finalizado'
-      )
-    )
-    if (closedReportsWithSurvey.length === 0) return null
+  // 6. % de OT Conformidad (escala normalizada: >= 4 en 1..5 o >= 8 en 1..10, 1 encuesta vigente por reporte)
+  const percentConformity = computed(() => calcConformityPercent(baseEncuestas.value, myReports.value))
 
-    const satisfied = closedReportsWithSurvey.filter(e => e.calificacion >= 8).length
-    return Math.round((satisfied / closedReportsWithSurvey.length) * 100)
-  })
-
-  // Technician Hours Map
-  const technicianHoursMap = computed(() => {
-    const map = new Map<number, number>()
-
-    myReports.value.forEach((report: Reporte) => {
-      if (
-        report.estatusReporte !== 'Descartado / Cancelado' &&
-        report.fechaHoraInicio &&
-        report.fechaHoraFin
-      ) {
-        const start = parseLocalDate(report.fechaHoraInicio)?.getTime() ?? NaN
-        const end = parseLocalDate(report.fechaHoraFin)?.getTime() ?? NaN
-        if (!isNaN(start) && !isNaN(end) && end > start) {
-          const diffHours = (end - start) / (1000 * 60 * 60)
-
-          report.ejecutoresIds.forEach((id: number) => {
-            if (selectedTechnician.value === null || id === selectedTechnician.value) {
-              map.set(id, (map.get(id) || 0) + diffHours)
-            }
-          })
-        }
-      }
-    })
-    return map
-  })
+  // Technician Hours Map (derivado de hoursByTechnician para cuadrar 1:1 con totalHoras)
+  const technicianHoursMap = hoursByTechnician
 
   // Mapped Arrays for Chart 3 (Sorted by Performance)
   const sortedTechnicianData = computed(() => {
@@ -1575,7 +1438,9 @@
           proactiveData.push(0)
           reactiveData.push(0)
         } else {
-          const years = allDates.map(d => new Date(d).getFullYear())
+          const years = allDates
+            .map(d => parseLocalDate(d)?.getFullYear())
+            .filter((y): y is number => typeof y === 'number' && !Number.isNaN(y))
           const minYear = Math.min(...years)
           const maxYear = Math.max(...years, now.getFullYear())
           for (let y = minYear; y <= maxYear; y++) {
