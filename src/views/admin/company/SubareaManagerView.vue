@@ -207,21 +207,13 @@
 <template>
   <div class="page-container-company">
     <!-- Main Header -->
-    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-      <div class="w-full sm:w-auto">
+    <div class="mb-8">
+      <div>
         <h2 class="text-2xl font-bold text-slate-900">Gestión de Categorías y Áreas</h2>
         <p class="text-slate-500 mt-1">
           Configura las categorías de servicio y áreas operativas para {{ companyName }}
         </p>
       </div>
-
-      <button
-        @click="openModalForAdd"
-        class="btn-primary flex justify-center items-center gap-2 w-full sm:w-auto whitespace-nowrap"
-      >
-        <Network :size="16" />
-        Añadir Nueva Área
-      </button>
     </div>
 
     <div class="dashboard-grid">
@@ -297,9 +289,20 @@
 
       <!-- SECTION 2: List of Areas -->
       <section class="settings-section">
-        <div class="section-header">
-          <Map class="text-indigo-600" :size="20" />
-          <h3>Áreas Asignadas / Clientes</h3>
+        <div class="section-header flex-wrap justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <Map class="text-indigo-600" :size="20" />
+            <h3>Áreas Asignadas / Clientes</h3>
+          </div>
+
+          <button
+            type="button"
+            @click="openModalForAdd"
+            class="btn-primary text-xs flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Network :size="14" />
+            Añadir Nueva Área
+          </button>
         </div>
 
         <div class="section-body">

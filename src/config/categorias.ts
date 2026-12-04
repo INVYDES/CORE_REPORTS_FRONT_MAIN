@@ -26,6 +26,7 @@ export const CATEGORIAS_SERVICIO: readonly string[] = [
   'Pintor',
   'Tablarroquero',
   'Jardinero',
+  'Ingeniería y Diseño',
 ] as const
 
 export const ROL_TECNICO = 3
