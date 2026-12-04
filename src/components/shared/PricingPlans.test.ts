@@ -20,6 +20,20 @@ describe('PricingPlans', () => {
     expect(wrapper.text()).toContain('A la medida')
     expect(wrapper.find('.price-card.featured').text()).toContain('10 usuarios')
     expect(wrapper.find('.price-card.featured').text()).toContain('Más elegido')
+
+    const gratisText = cards[0]!.text()
+    expect(gratisText).toContain('Actualizaciones automáticas')
+    expect(gratisText).toContain('recomendación de técnico ejecutante')
+    expect(gratisText).not.toContain('Soporte por correo')
+    expect(gratisText).not.toContain('Onboarding')
+
+    for (const card of cards.slice(1)) {
+      const t = card.text()
+      expect(t).toContain('Actualizaciones automáticas')
+      expect(t).toContain('Soporte por correo')
+      expect(t).toContain('Onboarding acompañado')
+      expect(t).toContain('recomendación de técnico ejecutante')
+    }
   })
 
   it('cambia los precios al ciclo anual y emite el plan seleccionado', async () => {

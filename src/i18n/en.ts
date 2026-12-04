@@ -209,9 +209,10 @@ export default {
         reports: 'Unlimited reports',
         tickets: 'Unlimited tickets and services',
         analytics: 'Live analytics',
+        aiRecommendation: 'AI module: technician recommendation',
         support: 'Email support',
         onboarding: 'Guided onboarding',
-        updates: 'Updates included',
+        updates: 'Automatic updates',
       },
       plans: {
         free: {

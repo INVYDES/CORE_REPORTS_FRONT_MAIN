@@ -209,9 +209,10 @@ export default {
         reports: 'Reportes ilimitados',
         tickets: 'Tickets y servicios ilimitados',
         analytics: 'Analytics en vivo',
+        aiRecommendation: 'Módulo de IA: recomendación de técnico ejecutante',
         support: 'Soporte por correo',
         onboarding: 'Onboarding acompañado',
-        updates: 'Actualizaciones incluidas',
+        updates: 'Actualizaciones automáticas',
       },
       plans: {
         free: {

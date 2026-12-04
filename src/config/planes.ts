@@ -15,11 +15,22 @@ export interface PlanCatalogo {
   featuresKeys: string[]
 }
 
-const FEATURES_BASE = [
+const FEATURES_GRATIS = [
   'landing.pricing.features.reports',
   'landing.pricing.features.tickets',
   'landing.pricing.features.analytics',
+  'landing.pricing.features.aiRecommendation',
+  'landing.pricing.features.updates',
+]
+
+const FEATURES_PAGADOS = [
+  'landing.pricing.features.reports',
+  'landing.pricing.features.tickets',
+  'landing.pricing.features.analytics',
+  'landing.pricing.features.aiRecommendation',
   'landing.pricing.features.support',
+  'landing.pricing.features.onboarding',
+  'landing.pricing.features.updates',
 ]
 
 export const PLANES: PlanCatalogo[] = [
@@ -33,11 +44,7 @@ export const PLANES: PlanCatalogo[] = [
     codigoLicenciaMensual: 'trial',
     codigoLicenciaAnual: 'trial',
     gratuito: true,
-    featuresKeys: [
-      'landing.pricing.features.reports',
-      'landing.pricing.features.tickets',
-      'landing.pricing.features.analytics',
-    ],
+    featuresKeys: FEATURES_GRATIS,
   },
   {
     codigo: 'usuarios_5',
@@ -48,7 +55,7 @@ export const PLANES: PlanCatalogo[] = [
     precioAnual: 9339,
     codigoLicenciaMensual: 'usuarios_5_mensual',
     codigoLicenciaAnual: 'usuarios_5_anual',
-    featuresKeys: FEATURES_BASE,
+    featuresKeys: FEATURES_PAGADOS,
   },
   {
     codigo: 'usuarios_10',
@@ -60,7 +67,7 @@ export const PLANES: PlanCatalogo[] = [
     codigoLicenciaMensual: 'usuarios_10_mensual',
     codigoLicenciaAnual: 'usuarios_10_anual',
     destacado: true,
-    featuresKeys: FEATURES_BASE,
+    featuresKeys: FEATURES_PAGADOS,
   },
   {
     codigo: 'usuarios_30',
@@ -71,11 +78,7 @@ export const PLANES: PlanCatalogo[] = [
     precioAnual: 44550,
     codigoLicenciaMensual: 'usuarios_30_mensual',
     codigoLicenciaAnual: 'usuarios_30_anual',
-    featuresKeys: [
-      ...FEATURES_BASE,
-      'landing.pricing.features.onboarding',
-      'landing.pricing.features.updates',
-    ],
+    featuresKeys: FEATURES_PAGADOS,
   },
   {
     codigo: 'empresarial',
@@ -85,11 +88,7 @@ export const PLANES: PlanCatalogo[] = [
     precioMensual: null,
     precioAnual: null,
     empresarial: true,
-    featuresKeys: [
-      ...FEATURES_BASE,
-      'landing.pricing.features.onboarding',
-      'landing.pricing.features.updates',
-    ],
+    featuresKeys: FEATURES_PAGADOS,
   },
 ]
 
