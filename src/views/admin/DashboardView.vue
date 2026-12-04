@@ -86,7 +86,8 @@
         estatusReporte: reportStatusLabel(r.estatus),
         fechaElaboracion: fmtShort(r.fecha_inicio),
       }))
-      if ((currentUser.value as any)?.rol === 3) {
+      const userRol = Number((currentUser.value as any)?.rol)
+      if (userRol === 3 || userRol === 5) {
         const uid = (currentUser.value as any)?.id
         const [tRes, sRes, rRes] = await Promise.all([
           getAllPages('/tickets', { usuario_asignado_id: uid }).catch(() => ({ data: [] })),
