@@ -457,7 +457,7 @@
       </div>
       <div class="flex items-center gap-3">
         <select
-          v-if="currentUser?.rol !== 3"
+          v-if="Number(currentUser?.rol) === 1 || Number(currentUser?.rol) === 2"
           v-model="workerFilter"
           class="btn-today"
           style="padding-right: 1.5rem; font-weight: 600"

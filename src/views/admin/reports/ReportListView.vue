@@ -306,7 +306,8 @@
         )
         // Role security (#23): technicians only see reports created by themselves
         .filter(r => {
-          if ((currentUser.value?.rol === 3 || currentUser.value?.rol === 5) && uid !== undefined) {
+          const rol = Number(currentUser.value?.rol)
+          if ((rol === 3 || rol === 5) && uid !== undefined) {
             return Number(r.creadoPor) === Number(uid)
           }
           return true
@@ -399,9 +400,9 @@
       <!-- Date Filter -->
       <DateFilter v-model="dateFilter" style="max-width: 200px" />
 
-      <!-- User Filter (Admin Técnico / Administradores) -->
+      <!-- User Filter (Solo Administradores) -->
       <select
-        v-if="currentUser?.rol !== 3"
+        v-if="Number(currentUser?.rol) === 1 || Number(currentUser?.rol) === 2"
         v-model="filterUsuario"
         class="filter-dropdown filter-user-dropdown"
         title="Filtrar por técnico o elaborador"
