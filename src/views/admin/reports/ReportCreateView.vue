@@ -441,18 +441,69 @@
   const isSaving = ref(false)
   const pendingFiles = ref<File[]>([])
 
+  const validateReportForm = (): string | null => {
+    // Sección 1 — Tipo
+    if (!formData.tipoReporte) return 'Selecciona el Tipo de reporte en la Sección 1'
+    if (!formData.fechaElaboracion) return 'Captura la Fecha de elaboración en la Sección 1'
+    if (!formData.categoria) return 'Selecciona la Categoría del Trabajo en la Sección 1'
+    if (formData.tipoReporte !== 'Libre' && !formData.origenDatosId) {
+      return `Selecciona el ${formData.tipoReporte} origen en la Sección 1`
+    }
+
+    // Sección 2 — Cliente
+    if (esAreaManual.value) {
+      if (!formData.areaTexto.trim()) return 'Escribe la Dependencia / Área en la Sección 2'
+    } else if (!formData.idSubdependencia) {
+      return 'Selecciona la Dependencia / Área en la Sección 2'
+    }
+    if (!formData.responsableTexto.trim()) return 'Escribe el Responsable en la Sección 2'
+    if (!formData.cargoTexto.trim()) return 'Escribe el Cargo en la Sección 2'
+
+    // Sección 3 — Ejecutores
+    const validEjecutores = formData.ejecutoresIds.filter(id => id && Number(id) > 0)
+    if (validEjecutores.length === 0 || validEjecutores.length !== formData.ejecutoresIds.length) {
+      return 'Selecciona todos los Ejecutores en la Sección 3 (al menos 1)'
+    }
+
+    // Sección 4 — Generales
+    if (formData.esEnTercero) {
+      if (!formData.horaSalidaBase) return 'Captura la Hora de salida base en la Sección 4'
+      if (!formData.horaLlegadaSitio) return 'Captura la Hora de llegada a sitio en la Sección 4'
+    }
+    if (!formData.fechaHoraInicio) return 'Captura la Hora de inicio trabajo en la Sección 4'
+    if (!formData.fechaHoraFin) return 'Captura la Hora de fin trabajo en la Sección 4'
+    if (new Date(formData.fechaHoraFin).getTime() <= new Date(formData.fechaHoraInicio).getTime()) {
+      return 'La Hora de fin trabajo debe ser posterior a la Hora de inicio en la Sección 4'
+    }
+    if (formData.esEnTercero && !formData.horaRegresoABase) {
+      return 'Captura la Hora de regreso a base en la Sección 4'
+    }
+    if (!formData.fallaReportada.trim()) {
+      return 'Escribe la Descripción de la falla reportada en la Sección 4'
+    }
+
+    // Sección 5 — Desarrollo (Descripción de actividades y Estatus del reporte)
+    if (!formData.desarrolloActividades.trim()) {
+      return 'Escribe la Descripción de actividades en la Sección 5'
+    }
+    if (formData.tipoReporte !== 'Libre' && !formData.estatusReporte) {
+      return 'Selecciona el Estatus del reporte en la Sección 5'
+    }
+    return null
+  }
+
   const saveReport = async () => {
     if (isSaving.value) return
+    ensureDefaultEjecutor()
+    const validationErr = validateReportForm()
+    if (validationErr) {
+      toast.error(validationErr)
+      return
+    }
     isSaving.value = true
     try {
-      ensureDefaultEjecutor()
       const { mapReporteForBackend, buildReporteFormData } = await import('../../../api/mapper')
       const mapped = mapReporteForBackend(formData, pendingFiles.value)
-      if (!formData.responsableTexto.trim()) {
-        toast.error('Escribe un Responsable en la Sección 2')
-        isSaving.value = false
-        return
-      }
       const fd = await buildReporteFormData(mapped, client)
       const res = await client.post('/reportes', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -685,7 +736,7 @@
 
           <div class="form-group" v-if="formData.tipoReporte !== 'Libre'">
             <!-- Text: Selecciona ID-->
-            <label> Selecciona ID de {{ formData.tipoReporte }} </label>
+            <label> Selecciona ID de {{ formData.tipoReporte }} * </label>
 
             <!-- Select data function / Data source-->
             <select v-model="formData.origenDatosId">
@@ -745,7 +796,7 @@
           <!-- Subarea dropdown o ubicación externa manual -->
           <div class="form-group">
             <div class="flex items-center justify-between mb-1">
-              <label class="mb-0">Dependencia / Área</label>
+              <label class="mb-0">Dependencia / Área *</label>
               <button
                 type="button"
                 class="text-xs text-blue-600 hover:text-blue-800 underline font-medium focus:outline-none cursor-pointer"
@@ -791,7 +842,7 @@
 
           <!-- Cargo responsable -->
           <div class="form-group">
-            <label>Cargo</label>
+            <label>Cargo *</label>
             <input type="text" v-model="formData.cargoTexto" placeholder="Ej. Gerente de Planta" />
             <span class="format-hint"
               >Formato: Cargo/puesto — ej. Gerente de Producción, Supervisor de Turno</span
@@ -888,7 +939,7 @@
         <!-- Date and time of the activity, name of the activity (autofilled)-->
         <div v-if="formData.esEnTercero" class="grid-3-cols mb-1-5">
           <div class="form-group">
-            <label>Hora de salida base</label>
+            <label>Hora de salida base *</label>
             <input v-model="formData.horaSalidaBase" type="datetime-local" />
             <span class="format-hint"
               >Formato: AAAA-MM-DD HH:MM — ej. 2026-09-05 08:00 (salida del taller)</span
@@ -896,7 +947,7 @@
           </div>
 
           <div class="form-group">
-            <label>Hora de llegada a sitio</label>
+            <label>Hora de llegada a sitio *</label>
             <input v-model="formData.horaLlegadaSitio" type="datetime-local" />
             <span class="format-hint"
               >Formato: AAAA-MM-DD HH:MM — ej. 2026-09-05 09:15 (llegada cliente)</span
@@ -968,7 +1019,7 @@
 
         <!-- F/S/Activitie label - Editable para todos los tipos de reporte -->
         <div class="form-group mt-1-5">
-          <label>Descripción de la falla reportada</label>
+          <label>Descripción de la falla reportada *</label>
           <textarea
             v-model="formData.fallaReportada"
             rows="2"
@@ -989,7 +1040,7 @@
         <!-- Activities resume -->
         <div class="form-group">
           <!-- Label -->
-          <label> Descripción de actividades </label>
+          <label> Descripción de actividades * </label>
 
           <!-- Text area con scroll interno y tope de altura -->
           <textarea
@@ -1186,7 +1237,7 @@
         <!-- tipoReporte-->
         <div class="form-group mt-1-5" v-if="formData.tipoReporte !== 'Libre'">
           <!-- Subtitle -->
-          <label>Estatus del reporte (solo Ticket/Servicio)</label>
+          <label>Estatus del reporte (solo Ticket/Servicio) *</label>
 
           <!-- DRopdown list -->
           <select v-model="formData.estatusReporte">
