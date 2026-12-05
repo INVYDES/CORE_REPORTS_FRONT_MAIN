@@ -86,8 +86,10 @@ export function useNotificacionesRealtime(options: UseNotificacionesOptions = {}
           item.tipo === 'servicio_asignado' ||
           Boolean(item.tipo && item.tipo.toLowerCase().includes('asignado'))
 
-        // Si es Técnico (rol 3):
-        if (role === 3) {
+        const isOperativo = Number(role) === 3 || Number(role) === 5
+
+        // Si es Técnico (3) o Auxiliar (5):
+        if (isOperativo) {
           const matchesThisUser =
             (itemUid && uid && itemUid === Number(uid)) ||
             (itemEmail && uemail && itemEmail === uemail)
@@ -99,7 +101,7 @@ export function useNotificacionesRealtime(options: UseNotificacionesOptions = {}
         }
 
         // Si es Administrador (rol 1 Admin Técnico o rol 2 Admin Comercial):
-        if (role !== 3 && isAsignacion) {
+        if (!isOperativo && isAsignacion) {
           const isAssignedToThisAdmin =
             (itemUid && uid && itemUid === Number(uid)) ||
             (itemEmail && uemail && itemEmail === uemail)
