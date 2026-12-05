@@ -1210,6 +1210,7 @@
   }
   .nav-desktop {
     display: flex;
+    align-items: center;
     gap: 1.4rem;
   }
   .nav-desktop a {
@@ -1972,11 +1973,23 @@
     gap: 0.3rem;
     background: transparent;
     border: 0;
-    color: inherit;
-    font: inherit;
+    color: #334155;
+    font-family: inherit;
+    font-size: 0.9rem;
     font-weight: 500;
+    line-height: inherit;
     cursor: pointer;
-    padding: 0.25rem 0;
+    padding: 0;
+    transition: color 0.2s;
+  }
+  .nav-dropdown-btn:hover {
+    color: var(--primary);
+  }
+  :global(html.theme-dark) .nav-dropdown-btn {
+    color: #cbd5e1;
+  }
+  :global(html.theme-dark) .nav-dropdown-btn:hover {
+    color: #fff;
   }
   .nav-dropdown-menu {
     position: absolute;
