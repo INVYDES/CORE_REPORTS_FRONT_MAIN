@@ -2206,6 +2206,7 @@
   .blog-modal-head h3 {
     margin: 0;
     font-size: 1.15rem;
+    color: #0f172a;
   }
   .blog-modal-close {
     background: none;
@@ -2479,6 +2480,9 @@
   html.theme-dark h2,
   html.theme-dark h3 {
     color: #f1f5f9;
+  }
+  html.theme-dark .blog-modal-head h3 {
+    color: #0f172a;
   }
   html.theme-dark .lead,
   html.theme-dark .hero-note {
