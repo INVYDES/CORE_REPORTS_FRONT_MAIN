@@ -90,10 +90,13 @@ export function useNotificacionesRealtime(options: UseNotificacionesOptions = {}
 
         // Si es Técnico (3) o Auxiliar (5):
         if (isOperativo) {
+          if (itemUid && uid && itemUid !== Number(uid)) {
+            continue
+          }
           const matchesThisUser =
             (itemUid && uid && itemUid === Number(uid)) ||
-            (itemEmail && uemail && itemEmail === uemail)
-          const isBroadcast = !itemUid && !itemEmail
+            (!itemUid && itemEmail && uemail && itemEmail === uemail)
+          const isBroadcast = !itemUid && !itemEmail && !item.referencia_tipo
 
           if (!matchesThisUser && !isBroadcast) {
             continue
