@@ -29,7 +29,15 @@
     Sun,
     Moon,
     Globe,
+    ChevronDown,
+    Video,
+    BookOpen,
+    Newspaper,
+    CalendarDays,
+    Download,
+    ExternalLink,
   } from 'lucide-vue-next'
+  import { recursosApi, type RecursoItem, type RecursosPublicResponse, type TipoRecurso } from '../api/recursos'
   import StatCard from '../components/ui/StatCard.vue'
   import AppFooter from '../components/shared/AppFooter.vue'
   import PricingPlans from '../components/shared/PricingPlans.vue'
@@ -155,6 +163,53 @@
     { id: 'como-funciona', label: t('landing.nav.how') },
     { id: 'precios', label: t('landing.nav.pricing') },
   ])
+
+  const resourcesMenuOpen = ref(false)
+  const activeResourceTab = ref<TipoRecurso>('tutorial')
+  const recursosData = ref<RecursosPublicResponse>({
+    tutoriales: [],
+    manuales: [],
+    blog: [],
+    eventos: [],
+  })
+  const activeBlogPost = ref<RecursoItem | null>(null)
+
+  const resourceTabs: { key: TipoRecurso; label: string; desc: string }[] = [
+    { key: 'tutorial', label: 'Tutoriales', desc: 'Videos paso a paso en YouTube' },
+    { key: 'manual', label: 'Manuales', desc: 'Guías descargables para admin y técnicos' },
+    { key: 'blog', label: 'Blog', desc: 'Novedades y mejores prácticas' },
+    { key: 'evento', label: 'Eventos', desc: 'Webinars, capacitaciones y lanzamientos' },
+  ]
+
+  const openResourceTab = (tab: TipoRecurso) => {
+    activeResourceTab.value = tab
+    resourcesMenuOpen.value = false
+    goTo('recursos')
+  }
+
+  const youtubeEmbedUrl = (rawUrl?: string | null): string | null => {
+    if (!rawUrl) return null
+    const m = String(rawUrl).match(
+      /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/
+    )
+    return m?.[1] ? `https://www.youtube.com/embed/${m[1]}` : null
+  }
+
+  onMounted(async () => {
+    try {
+      const res = await recursosApi.publicList()
+      if (res && typeof res === 'object') {
+        recursosData.value = {
+          tutoriales: Array.isArray(res.tutoriales) ? res.tutoriales : [],
+          manuales: Array.isArray(res.manuales) ? res.manuales : [],
+          blog: Array.isArray(res.blog) ? res.blog : [],
+          eventos: Array.isArray(res.eventos) ? res.eventos : [],
+        }
+      }
+    } catch {
+      // Silencioso en landing si aún no hay recursos o sin conexión
+    }
+  })
 
   /* ------------------------- Datos de ejemplo ----------------------- */
 
@@ -448,6 +503,39 @@
           >
             {{ link.label }}
           </a>
+          <div
+            class="nav-dropdown-wrap"
+            @mouseenter="resourcesMenuOpen = true"
+            @mouseleave="resourcesMenuOpen = false"
+          >
+            <button
+              type="button"
+              class="nav-dropdown-btn"
+              :aria-expanded="resourcesMenuOpen"
+              @click="resourcesMenuOpen = !resourcesMenuOpen"
+            >
+              <span>{{ locale === 'en' ? 'Resources' : 'Recursos' }}</span>
+              <ChevronDown :size="15" />
+            </button>
+            <div v-if="resourcesMenuOpen" class="nav-dropdown-menu">
+              <button
+                v-for="rt in resourceTabs"
+                :key="rt.key"
+                type="button"
+                class="nav-dropdown-item"
+                @click="openResourceTab(rt.key)"
+              >
+                <Video v-if="rt.key === 'tutorial'" :size="16" class="dd-ico" />
+                <BookOpen v-else-if="rt.key === 'manual'" :size="16" class="dd-ico" />
+                <Newspaper v-else-if="rt.key === 'blog'" :size="16" class="dd-ico" />
+                <CalendarDays v-else :size="16" class="dd-ico" />
+                <div>
+                  <strong>{{ rt.label }}</strong>
+                  <small>{{ rt.desc }}</small>
+                </div>
+              </button>
+            </div>
+          </div>
         </nav>
 
         <div class="header-actions">
@@ -500,6 +588,18 @@
         >
           {{ link.label }}
         </a>
+        <div class="nav-mobile-resources">
+          <span class="nav-mobile-label">{{ locale === 'en' ? 'Resources' : 'Recursos' }}</span>
+          <button
+            v-for="rt in resourceTabs"
+            :key="rt.key"
+            type="button"
+            class="nav-mobile-sub"
+            @click="openResourceTab(rt.key)"
+          >
+            {{ rt.label }}
+          </button>
+        </div>
         <router-link class="btn btn-ghost" :to="{ name: 'login' }" @click="menuOpen = false">{{
           t('landing.nav.login')
         }}</router-link>
@@ -783,6 +883,156 @@
           <p class="pricing-note">{{ t('landing.pricing.note') }}</p>
         </div>
       </section>
+
+      <!-- ============ RECURSOS ============ -->
+      <section id="recursos" class="section section-soft">
+        <div class="container">
+          <header class="section-head">
+            <span class="eyebrow">{{ locale === 'en' ? 'Resources' : 'Recursos' }}</span>
+            <h2>{{ locale === 'en' ? 'Tutorials, Manuals, Blog & Events' : 'Tutoriales, Manuales, Blog y Eventos' }}</h2>
+            <p>
+              {{
+                locale === 'en'
+                  ? 'Everything your team needs to adopt coreReports quickly.'
+                  : 'Material oficial para que administradores y técnicos aprovechen coreReports al máximo.'
+              }}
+            </p>
+          </header>
+
+          <div class="recursos-tabs" role="tablist">
+            <button
+              v-for="rt in resourceTabs"
+              :key="rt.key"
+              type="button"
+              role="tab"
+              class="recursos-tab"
+              :class="{ active: activeResourceTab === rt.key }"
+              @click="activeResourceTab = rt.key"
+            >
+              <Video v-if="rt.key === 'tutorial'" :size="16" />
+              <BookOpen v-else-if="rt.key === 'manual'" :size="16" />
+              <Newspaper v-else-if="rt.key === 'blog'" :size="16" />
+              <CalendarDays v-else :size="16" />
+              <span>{{ rt.label }}</span>
+            </button>
+          </div>
+
+          <!-- Tutoriales YouTube -->
+          <div v-if="activeResourceTab === 'tutorial'" class="recursos-grid">
+            <div v-if="recursosData.tutoriales.length === 0" class="recursos-empty">
+              Próximamente publicaremos nuevos video tutoriales en YouTube.
+            </div>
+            <article v-for="item in recursosData.tutoriales" :key="item.id" class="recurso-card">
+              <div v-if="youtubeEmbedUrl(item.url)" class="yt-frame-wrap">
+                <iframe
+                  :src="youtubeEmbedUrl(item.url)!"
+                  :title="item.titulo"
+                  frameborder="0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowfullscreen
+                ></iframe>
+              </div>
+              <div class="recurso-body">
+                <h3>{{ item.titulo }}</h3>
+                <p v-if="item.descripcion">{{ item.descripcion }}</p>
+                <a
+                  v-if="item.url"
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-outline btn-sm"
+                >
+                  <ExternalLink :size="15" /> Ver en YouTube
+                </a>
+              </div>
+            </article>
+          </div>
+
+          <!-- Manuales -->
+          <div v-else-if="activeResourceTab === 'manual'" class="recursos-grid">
+            <div v-if="recursosData.manuales.length === 0" class="recursos-empty">
+              Aún no hay manuales disponibles en esta sección.
+            </div>
+            <article v-for="item in recursosData.manuales" :key="item.id" class="recurso-card">
+              <div class="recurso-body">
+                <span class="recurso-tag"><BookOpen :size="14" /> Manual</span>
+                <h3>{{ item.titulo }}</h3>
+                <p v-if="item.descripcion">{{ item.descripcion }}</p>
+                <small v-if="item.archivo_nombre" class="recurso-file">{{ item.archivo_nombre }}</small>
+                <a
+                  v-if="item.archivo_url || item.url"
+                  :href="(item.archivo_url || item.url)!"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-primary btn-sm"
+                >
+                  <Download :size="15" /> Descargar manual
+                </a>
+              </div>
+            </article>
+          </div>
+
+          <!-- Blog -->
+          <div v-else-if="activeResourceTab === 'blog'" class="recursos-grid">
+            <div v-if="recursosData.blog.length === 0" class="recursos-empty">
+              Próximamente publicaremos artículos en nuestro blog.
+            </div>
+            <article v-for="item in recursosData.blog" :key="item.id" class="recurso-card">
+              <div class="recurso-body">
+                <span class="recurso-tag"><Newspaper :size="14" /> Blog</span>
+                <h3>{{ item.titulo }}</h3>
+                <p v-if="item.descripcion">{{ item.descripcion }}</p>
+                <button type="button" class="btn btn-outline btn-sm" @click="activeBlogPost = item">
+                  Leer artículo
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Eventos -->
+          <div v-else class="recursos-grid">
+            <div v-if="recursosData.eventos.length === 0" class="recursos-empty">
+              No hay eventos programados por el momento.
+            </div>
+            <article v-for="item in recursosData.eventos" :key="item.id" class="recurso-card">
+              <div class="recurso-body">
+                <span class="recurso-tag">
+                  <CalendarDays :size="14" />
+                  {{ item.fecha_evento ? new Date(item.fecha_evento).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Próximo evento' }}
+                </span>
+                <h3>{{ item.titulo }}</h3>
+                <p v-if="item.lugar_evento" class="recurso-place">{{ item.lugar_evento }}</p>
+                <p v-if="item.descripcion">{{ item.descripcion }}</p>
+                <a
+                  v-if="item.url"
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-primary btn-sm"
+                >
+                  <ExternalLink :size="15" /> Más información / Registro
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Modal lectura de artículo Blog -->
+      <div v-if="activeBlogPost" class="blog-modal-overlay" @click.self="activeBlogPost = null">
+        <div class="blog-modal-card">
+          <header class="blog-modal-head">
+            <h3>{{ activeBlogPost.titulo }}</h3>
+            <button type="button" class="blog-modal-close" @click="activeBlogPost = null">
+              <X :size="20" />
+            </button>
+          </header>
+          <div class="blog-modal-body">
+            <p v-if="activeBlogPost.descripcion" class="blog-lead">{{ activeBlogPost.descripcion }}</p>
+            <div class="blog-content">{{ activeBlogPost.contenido || activeBlogPost.descripcion }}</div>
+          </div>
+        </div>
+      </div>
 
       <!-- ============ CTA FINAL ============ -->
       <section class="cta-final">
@@ -1711,6 +1961,241 @@
     color: #4ade80;
     flex-shrink: 0;
     margin-top: 2px;
+  }
+
+  .nav-dropdown-wrap {
+    position: relative;
+  }
+  .nav-dropdown-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 0.25rem 0;
+  }
+  .nav-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    left: 0;
+    min-width: 260px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 18px 38px -12px rgba(15, 23, 42, 0.22);
+    padding: 0.45rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    z-index: 90;
+  }
+  .nav-dropdown-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    cursor: pointer;
+    color: #0f172a;
+  }
+  .nav-dropdown-item:hover {
+    background: #eff6ff;
+  }
+  .nav-dropdown-item .dd-ico {
+    color: #2563eb;
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+  .nav-dropdown-item strong {
+    display: block;
+    font-size: 0.88rem;
+  }
+  .nav-dropdown-item small {
+    display: block;
+    font-size: 0.75rem;
+    color: #64748b;
+  }
+  .nav-mobile-resources {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.35rem 0;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .nav-mobile-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+  .nav-mobile-sub {
+    text-align: left;
+    background: transparent;
+    border: 0;
+    padding: 0.35rem 0.5rem;
+    font: inherit;
+    font-size: 0.9rem;
+    color: inherit;
+    cursor: pointer;
+  }
+  .recursos-tabs {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-bottom: 1.75rem;
+  }
+  .recursos-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.6rem 1.1rem;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .recursos-tab.active {
+    background: #1e3a8a;
+    border-color: #1e3a8a;
+    color: #fff;
+  }
+  .recursos-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 1.25rem;
+  }
+  .recursos-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 2rem;
+    background: #fff;
+    border: 1px dashed #cbd5e1;
+    border-radius: 12px;
+    color: #64748b;
+  }
+  .recurso-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.15);
+  }
+  .yt-frame-wrap {
+    position: relative;
+    padding-top: 56.25%;
+    background: #0f172a;
+  }
+  .yt-frame-wrap iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .recurso-body {
+    padding: 1.15rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    flex: 1;
+  }
+  .recurso-body h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    color: #0f172a;
+  }
+  .recurso-body p {
+    margin: 0;
+    font-size: 0.88rem;
+    color: #475569;
+    line-height: 1.5;
+  }
+  .recurso-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #1d4ed8;
+    background: #eff6ff;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    width: fit-content;
+  }
+  .recurso-file, .recurso-place {
+    font-size: 0.8rem;
+    color: #64748b;
+  }
+  .btn-sm {
+    margin-top: auto;
+    align-self: flex-start;
+    padding: 0.45rem 0.9rem;
+    font-size: 0.84rem;
+  }
+  .blog-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    z-index: 120;
+  }
+  .blog-modal-card {
+    background: #fff;
+    border-radius: 14px;
+    max-width: 720px;
+    width: 100%;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .blog-modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .blog-modal-head h3 {
+    margin: 0;
+    font-size: 1.15rem;
+  }
+  .blog-modal-close {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    color: #64748b;
+  }
+  .blog-modal-body {
+    padding: 1.25rem;
+    overflow-y: auto;
+  }
+  .blog-lead {
+    font-weight: 600;
+    color: #334155;
+    margin-top: 0;
+  }
+  .blog-content {
+    white-space: pre-wrap;
+    color: #1e293b;
+    line-height: 1.65;
   }
 
   /* ---------- Precios ---------- */

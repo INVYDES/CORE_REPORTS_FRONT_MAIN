@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { computed, onMounted, ref } from 'vue'
   import client from '../../../api/client'
+  import PlatformRecursosPanel from '../../../components/plataforma/PlatformRecursosPanel.vue'
   import { useToast } from 'vue-toastification'
   import {
     AlertTriangle,
@@ -414,6 +415,8 @@
         </div>
       </div>
     </section>
+
+    <PlatformRecursosPanel />
 
     <div v-if="editing" class="modal-overlay" @click.self="editing = null">
       <div class="modal">
