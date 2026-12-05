@@ -165,6 +165,21 @@
   ])
 
   const resourcesMenuOpen = ref(false)
+  let resourcesCloseTimer: number | null = null
+  const openResourcesMenu = () => {
+    if (resourcesCloseTimer !== null) {
+      window.clearTimeout(resourcesCloseTimer)
+      resourcesCloseTimer = null
+    }
+    resourcesMenuOpen.value = true
+  }
+  const scheduleCloseResourcesMenu = () => {
+    if (resourcesCloseTimer !== null) window.clearTimeout(resourcesCloseTimer)
+    resourcesCloseTimer = window.setTimeout(() => {
+      resourcesMenuOpen.value = false
+      resourcesCloseTimer = null
+    }, 220)
+  }
   const activeResourceTab = ref<TipoRecurso>('tutorial')
   const recursosData = ref<RecursosPublicResponse>({
     tutoriales: [],
@@ -505,14 +520,14 @@
           </a>
           <div
             class="nav-dropdown-wrap"
-            @mouseenter="resourcesMenuOpen = true"
-            @mouseleave="resourcesMenuOpen = false"
+            @mouseenter="openResourcesMenu"
+            @mouseleave="scheduleCloseResourcesMenu"
           >
             <button
               type="button"
               class="nav-dropdown-btn"
               :aria-expanded="resourcesMenuOpen"
-              @click="resourcesMenuOpen = !resourcesMenuOpen"
+              @click="resourcesMenuOpen ? (resourcesMenuOpen = false) : openResourcesMenu()"
             >
               <span>{{ locale === 'en' ? 'Resources' : 'Recursos' }}</span>
               <ChevronDown :size="15" />
@@ -1979,21 +1994,15 @@
     font-weight: 500;
     line-height: inherit;
     cursor: pointer;
-    padding: 0;
+    padding: 0.35rem 0;
     transition: color 0.2s;
   }
   .nav-dropdown-btn:hover {
     color: var(--primary);
   }
-  :global(html.theme-dark) .nav-dropdown-btn {
-    color: #cbd5e1;
-  }
-  :global(html.theme-dark) .nav-dropdown-btn:hover {
-    color: #fff;
-  }
   .nav-dropdown-menu {
     position: absolute;
-    top: calc(100% + 0.5rem);
+    top: 100%;
     left: 0;
     min-width: 260px;
     background: #fff;
@@ -2005,6 +2014,14 @@
     flex-direction: column;
     gap: 0.2rem;
     z-index: 90;
+  }
+  .nav-dropdown-menu::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -10px;
+    height: 12px;
   }
   .nav-dropdown-item {
     display: flex;
@@ -2339,10 +2356,12 @@
     padding: 4px 10px;
     border-radius: 10px;
   }
-  html.theme-dark .nav-desktop a {
+  html.theme-dark .nav-desktop a,
+  html.theme-dark .nav-desktop .nav-dropdown-btn {
     color: #cbd5e1;
   }
-  html.theme-dark .nav-desktop a:hover {
+  html.theme-dark .nav-desktop a:hover,
+  html.theme-dark .nav-desktop .nav-dropdown-btn:hover {
     color: #fff;
   }
   html.theme-dark .nav-mobile {
