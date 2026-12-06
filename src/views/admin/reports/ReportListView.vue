@@ -362,7 +362,57 @@
     )
   })
 
-  const paginacion = usePaginacion(filteredReports)
+  // Para técnico/auxiliar: si un mismo ticket/servicio tiene parciales + cierre,
+  // mostrar solo el de cierre con "parciales(N)" debajo de FINALIZADO.
+  const displayedReports = computed(() => {
+    const list = filteredReports.value
+    const rol = Number(currentUser.value?.rol)
+    if (rol !== 3 && rol !== 5) return list
+
+    const groupStats = new Map<string, { hasFinalizado: boolean; parcialCount: number }>()
+    const getGroupKey = (r: any): string | null => {
+      if (!r.origenDatosId) return null
+      if (r.tipoReporte === 'Ticket') return `ticket:${r.origenDatosId}`
+      if (r.tipoReporte === 'Servicio Programado') return `servicio:${r.origenDatosId}`
+      return null
+    }
+    const isFinalizado = (r: any) => {
+      const est = String(r.estatusRaw || r.estatusReporte || '').toLowerCase()
+      return est.includes('finalizado') || est.includes('cerrado')
+    }
+    const isParcial = (r: any) => {
+      const est = String(r.estatusRaw || r.estatusReporte || '').toLowerCase()
+      return !isFinalizado(r) && !est.includes('descartado') && !est.includes('cancelado')
+    }
+
+    list.forEach(r => {
+      const key = getGroupKey(r)
+      if (!key) return
+      const cur = groupStats.get(key) || { hasFinalizado: false, parcialCount: 0 }
+      if (isFinalizado(r)) cur.hasFinalizado = true
+      else if (isParcial(r)) cur.parcialCount += 1
+      groupStats.set(key, cur)
+    })
+
+    return list
+      .filter(r => {
+        const key = getGroupKey(r)
+        if (!key) return true
+        const stats = groupStats.get(key)
+        if (!stats?.hasFinalizado) return true
+        return isFinalizado(r)
+      })
+      .map(r => {
+        const key = getGroupKey(r)
+        const stats = key ? groupStats.get(key) : null
+        return {
+          ...r,
+          parcialesCount: stats?.hasFinalizado && isFinalizado(r) ? stats.parcialCount : 0,
+        }
+      })
+  })
+
+  const paginacion = usePaginacion(displayedReports)
 </script>
 <!------------------------------------------------------------------------------------------------------------------>
 <template>
@@ -488,21 +538,32 @@
 
         <!-- Col Status-->
         <div class="col-status flex justify-center items-center gap-2">
-          <!-- Pill Status -->
-          <span
-            class="status-pill text-center leading-tight"
-            :class="
-              report.estatusReporte === 'Cerrado / Trabajo Finalizado'
-                ? 'pill-success'
-                : 'pill-warning'
-            "
-          >
-            {{
-              report.estatusReporte === 'Cerrado / Trabajo Finalizado'
-                ? 'FINALIZADO'
-                : 'TRABAJO PARCIAL'
-            }}
-          </span>
+          <div class="flex flex-col items-center">
+            <!-- Pill Status -->
+            <span
+              class="status-pill text-center leading-tight"
+              :class="
+                report.estatusReporte === 'Cerrado / Trabajo Finalizado'
+                  ? 'pill-success'
+                  : 'pill-warning'
+              "
+            >
+              {{
+                report.estatusReporte === 'Cerrado / Trabajo Finalizado'
+                  ? 'FINALIZADO'
+                  : 'TRABAJO PARCIAL'
+              }}
+            </span>
+            <span
+              v-if="
+                report.estatusReporte === 'Cerrado / Trabajo Finalizado' &&
+                Number(report.parcialesCount || 0) > 0
+              "
+              class="parciales-sub"
+            >
+              parciales({{ report.parcialesCount }})
+            </span>
+          </div>
           <!-- Survey Indicator -->
           <Star
             v-if="currentUser?.rol !== 3"
@@ -746,6 +807,14 @@
     max-height: 2.85em;
     line-height: 1.4;
     word-break: break-word;
+  }
+
+  .parciales-sub {
+    color: #dc2626;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin-top: 2px;
   }
 
   @media (max-width: 768px) {
