@@ -363,18 +363,19 @@
     )
   })
 
-  // Para técnico/auxiliar: si un mismo ticket/servicio tiene parciales + cierre,
+  // Si un mismo Ticket, Servicio o cadena Libre tiene parciales + cierre,
   // mostrar solo el de cierre con "parciales(N)" debajo de FINALIZADO.
   const displayedReports = computed(() => {
     const list = filteredReports.value
-    const rol = Number(currentUser.value?.rol)
-    if (rol !== 3 && rol !== 5) return list
 
     const groupStats = new Map<string, { hasFinalizado: boolean; parcialCount: number }>()
     const getGroupKey = (r: any): string | null => {
-      if (r.tipoReporte === 'Ticket' && r.origenDatosId) return `ticket:${r.origenDatosId}`
-      if (r.tipoReporte === 'Servicio Programado' && r.origenDatosId)
-        return `servicio:${r.origenDatosId}`
+      if (r.tipoReporte === 'Ticket' && (r.origenDatosId || r.originFolio)) {
+        return `ticket:${r.origenDatosId || r.originFolio}`
+      }
+      if (r.tipoReporte === 'Servicio Programado' && (r.origenDatosId || r.originFolio)) {
+        return `servicio:${r.origenDatosId || r.originFolio}`
+      }
       if (r.tipoReporte === 'Libre') return `libre:${r.reporteOrigenId || r.idReporte}`
       return null
     }
