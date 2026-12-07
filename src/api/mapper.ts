@@ -161,6 +161,19 @@ export function mapReporteForBackend(front: any, fileList: File[] = []): Backend
     String(e?.comentario || '').trim()
   )
 
+  const planoFile: File | null = front._planoFile || null
+  const localizacionMeta =
+    front.localizacion?.habilitada && planoFile
+      ? {
+          habilitada: true,
+          planoIndex: fileList.length,
+          marcadores: Array.isArray(front.localizacion.marcadores)
+            ? front.localizacion.marcadores
+            : [],
+        }
+      : undefined
+  const allFiles = planoFile && localizacionMeta ? [...fileList, planoFile] : fileList
+
   const baseDesarrollo = String(front.desarrolloActividades || '').trim()
   const desarrolloConMeta = packReportDesarrollo(baseDesarrollo, {
     conclusion: String(front.conclusionTrabajo || '').trim() || undefined,
@@ -172,6 +185,7 @@ export function mapReporteForBackend(front: any, fileList: File[] = []): Backend
     esEnTercero,
     materiales: materialesLimpios.length > 0 ? materialesLimpios : undefined,
     evidenciaComentarios: evidenciaComentarios.some(Boolean) ? evidenciaComentarios : undefined,
+    localizacion: localizacionMeta,
   })
 
   const payload = {
@@ -195,7 +209,7 @@ export function mapReporteForBackend(front: any, fileList: File[] = []): Backend
     destinatarios_correo: Array.isArray(front.destinatariosCorreo) ? front.destinatariosCorreo : [],
     comentario_correo: front.comentarioCorreo || '',
     _materialesRaw: materialesLimpios,
-    _files: fileList,
+    _files: allFiles,
   }
   return clean(payload)
 }

@@ -1,3 +1,16 @@
+export interface LocalizacionMarcador {
+  label: string
+  evidenciaIndex: number
+  x: number
+  y: number
+}
+
+export interface ReportLocalizacionMeta {
+  habilitada: boolean
+  planoIndex?: number
+  marcadores: LocalizacionMarcador[]
+}
+
 export interface ReportExtraMeta {
   conclusion?: string
   responsable?: string
@@ -13,6 +26,7 @@ export interface ReportExtraMeta {
     unidad: string
   }>
   evidenciaComentarios?: string[]
+  localizacion?: ReportLocalizacionMeta
 }
 
 const META_REGEX = /\n*<!--CORE_META:([\s\S]*?)-->\s*$/
@@ -28,7 +42,8 @@ export function packReportDesarrollo(text: string, meta: ReportExtraMeta): strin
     !!meta.areaTexto ||
     typeof meta.esEnTercero === 'boolean' ||
     (Array.isArray(meta.materiales) && meta.materiales.length > 0) ||
-    (Array.isArray(meta.evidenciaComentarios) && meta.evidenciaComentarios.some(c => !!c))
+    (Array.isArray(meta.evidenciaComentarios) && meta.evidenciaComentarios.some(c => !!c)) ||
+    !!meta.localizacion?.habilitada
 
   if (!hasData) return cleanText
   return `${cleanText}\n\n<!--CORE_META:${JSON.stringify(meta)}-->`

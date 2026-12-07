@@ -503,7 +503,23 @@
     isSaving.value = true
     try {
       const { mapReporteForBackend, buildReporteFormData } = await import('../../../api/mapper')
-      const mapped = mapReporteForBackend(formData, pendingFiles.value)
+      const payloadForm = {
+        ...formData,
+        _planoFile: habilitarLocalizacion.value ? planoFile.value : null,
+        localizacion:
+          habilitarLocalizacion.value && planoFile.value
+            ? {
+                habilitada: true,
+                marcadores: locMarkers.value.map(m => ({
+                  label: `C${m.evidenciaIndex + 1}`,
+                  evidenciaIndex: m.evidenciaIndex,
+                  x: Number(m.x.toFixed(4)),
+                  y: Number(m.y.toFixed(4)),
+                })),
+              }
+            : undefined,
+      }
+      const mapped = mapReporteForBackend(payloadForm, pendingFiles.value)
       const fd = await buildReporteFormData(mapped, client)
       const res = await client.post('/reportes', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -618,6 +634,72 @@
     if (item && item.url && item.url.startsWith('blob:')) URL.revokeObjectURL(item.url)
     formData.evidenciaFotografica.splice(index, 1)
     pendingFiles.value.splice(index, 1)
+    locMarkers.value = locMarkers.value
+      .filter(m => m.evidenciaIndex !== index)
+      .map(m => ({
+        ...m,
+        evidenciaIndex: m.evidenciaIndex > index ? m.evidenciaIndex - 1 : m.evidenciaIndex,
+      }))
+    if (activeMarkerIdx.value >= formData.evidenciaFotografica.length) {
+      activeMarkerIdx.value = Math.max(0, formData.evidenciaFotografica.length - 1)
+    }
+  }
+
+  // --- Sección de Localización (Plano / Captura Maps + marcadores C1..CN) ---
+  const habilitarLocalizacion = ref(false)
+  const planoFile = ref<File | null>(null)
+  const planoPreviewUrl = ref('')
+  const activeMarkerIdx = ref(0)
+  const locMarkers = ref<Array<{ evidenciaIndex: number; x: number; y: number }>>([])
+
+  const onPlanoSelected = (event: Event) => {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      toast.error('El plano o captura de Maps debe ser una imagen.')
+      input.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('La imagen del plano supera los 5 MB.')
+      input.value = ''
+      return
+    }
+    if (planoPreviewUrl.value.startsWith('blob:')) URL.revokeObjectURL(planoPreviewUrl.value)
+    planoFile.value = file
+    planoPreviewUrl.value = URL.createObjectURL(file)
+    input.value = ''
+  }
+
+  const removePlano = () => {
+    if (planoPreviewUrl.value.startsWith('blob:')) URL.revokeObjectURL(planoPreviewUrl.value)
+    planoFile.value = null
+    planoPreviewUrl.value = ''
+    locMarkers.value = []
+  }
+
+  const onPlanoClick = (event: MouseEvent) => {
+    if (formData.evidenciaFotografica.length === 0) {
+      toast.warning('Primero agrega al menos una imagen en Evidencia Fotográfica.')
+      return
+    }
+    const target = event.currentTarget as HTMLElement
+    const rect = target.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const x = Math.min(0.98, Math.max(0.02, (event.clientX - rect.left) / rect.width))
+    const y = Math.min(0.98, Math.max(0.02, (event.clientY - rect.top) / rect.height))
+    const idx = activeMarkerIdx.value
+    const existing = locMarkers.value.findIndex(m => m.evidenciaIndex === idx)
+    if (existing >= 0) {
+      locMarkers.value[existing] = { evidenciaIndex: idx, x, y }
+    } else {
+      locMarkers.value.push({ evidenciaIndex: idx, x, y })
+    }
+  }
+
+  const removeMarkerFor = (idx: number) => {
+    locMarkers.value = locMarkers.value.filter(m => m.evidenciaIndex !== idx)
   }
 
   const previewUrl = ref<string | null>(null)
@@ -1197,6 +1279,7 @@
                 @click="previewUrl = item.url"
               >
                 <img :src="item.url" alt="Evidencia" title="Haz clic para previsualizar" />
+                <span v-if="habilitarLocalizacion" class="evidence-c-badge">C{{ idx + 1 }}</span>
                 <button
                   type="button"
                   class="btn-edit-thumb"
@@ -1230,6 +1313,77 @@
                 rows="2"
                 @input="autoResize"
               ></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sección Opcional: Localización sobre plano / Maps -->
+        <div class="form-group mt-1-5 loc-box">
+          <label class="loc-toggle">
+            <input type="checkbox" v-model="habilitarLocalizacion" />
+            <span>Habilitar sección de Localización (plano / captura de Maps con marcadores C1, C2...)</span>
+          </label>
+
+          <div v-if="habilitarLocalizacion" class="loc-panel">
+            <div class="loc-upload-row">
+              <label class="btn btn-secondary btn-sm loc-upload-btn">
+                {{ planoPreviewUrl ? 'Cambiar plano / Maps' : 'Subir captura de plano o Maps' }}
+                <input type="file" accept="image/*" hidden @change="onPlanoSelected" />
+              </label>
+              <button
+                v-if="planoPreviewUrl"
+                type="button"
+                class="btn btn-danger btn-sm"
+                @click="removePlano"
+              >
+                Quitar plano
+              </button>
+            </div>
+
+            <div v-if="planoPreviewUrl" class="loc-editor">
+              <div class="loc-chips">
+                <button
+                  v-for="(ev, idx) in formData.evidenciaFotografica"
+                  :key="idx"
+                  type="button"
+                  class="loc-chip"
+                  :class="{
+                    active: activeMarkerIdx === idx,
+                    placed: locMarkers.some(m => m.evidenciaIndex === idx),
+                  }"
+                  @click="activeMarkerIdx = idx"
+                >
+                  <span>C{{ idx + 1 }}</span>
+                  <small v-if="ev.comentario">· {{ ev.comentario.slice(0, 18) }}</small>
+                  <span
+                    v-if="locMarkers.some(m => m.evidenciaIndex === idx)"
+                    class="loc-chip-x"
+                    title="Quitar punto"
+                    @click.stop="removeMarkerFor(idx)"
+                    >&times;</span
+                  >
+                </button>
+                <span v-if="formData.evidenciaFotografica.length === 0" class="text-muted small">
+                  Agrega primero tus imágenes arriba para ubicarlas como C1, C2...
+                </span>
+              </div>
+
+              <p class="text-muted small mb-1">
+                Selecciona un marcador (C1, C2...) y haz clic sobre el plano para ubicarlo:
+              </p>
+
+              <div class="loc-canvas-wrap" @click="onPlanoClick">
+                <img :src="planoPreviewUrl" alt="Plano de localización" class="loc-canvas-img" />
+                <div
+                  v-for="m in locMarkers"
+                  :key="m.evidenciaIndex"
+                  class="loc-pin"
+                  :class="{ active: activeMarkerIdx === m.evidenciaIndex }"
+                  :style="{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }"
+                >
+                  C{{ m.evidenciaIndex + 1 }}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2131,5 +2285,115 @@
     font-size: 32px;
     font-weight: bold;
     cursor: pointer;
+  }
+
+  .evidence-c-badge {
+    position: absolute;
+    bottom: 6px;
+    left: 6px;
+    background: #dc2626;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1.5px solid #fff;
+  }
+  .loc-box {
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    padding: 12px;
+    background: #f8fafc;
+  }
+  .loc-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    cursor: pointer;
+    margin: 0;
+  }
+  .loc-panel {
+    margin-top: 12px;
+  }
+  .loc-upload-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .loc-upload-btn {
+    cursor: pointer;
+  }
+  .loc-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .loc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .loc-chip.placed {
+    border-color: #16a34a;
+    background: #f0fdf4;
+    color: #15803d;
+  }
+  .loc-chip.active {
+    border-color: #2563eb;
+    background: #2563eb;
+    color: #fff;
+  }
+  .loc-chip-x {
+    margin-left: 4px;
+    font-weight: 900;
+  }
+  .loc-canvas-wrap {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    cursor: crosshair;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .loc-canvas-img {
+    display: block;
+    max-width: 100%;
+    max-height: 360px;
+    width: auto;
+    height: auto;
+    user-select: none;
+  }
+  .loc-pin {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    min-width: 26px;
+    height: 26px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #fff;
+    border: 2px solid #fff;
+    font-size: 11px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+  }
+  .loc-pin.active {
+    background: #2563eb;
+    transform: translate(-50%, -50%) scale(1.12);
   }
 </style>

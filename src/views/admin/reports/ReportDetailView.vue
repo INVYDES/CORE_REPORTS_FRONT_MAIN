@@ -179,9 +179,24 @@
         numeroEmpleado: e.usuario?.numero_empleado || '',
       })),
       materiales: metaMateriales.length > 0 ? metaMateriales : dbMateriales,
+      localizacion: (() => {
+        const loc = unpacked.meta.localizacion
+        if (!loc?.habilitada || loc.planoIndex === undefined || loc.planoIndex === null) {
+          return null
+        }
+        const planoEv = (raw.evidencias || [])[loc.planoIndex]
+        const planoUrl = planoEv ? planoEv.url || planoEv.ruta_archivo || planoEv.path || '' : ''
+        if (!planoUrl) return null
+        return {
+          planoUrl,
+          planoIndex: loc.planoIndex,
+          marcadores: Array.isArray(loc.marcadores) ? loc.marcadores : [],
+        }
+      })(),
       evidenciaFotografica: (raw.evidencias || [])
         .map((ev: any, idx: number) => ({
           id: ev.id,
+          _rawIdx: idx,
           url: ev.url || ev.ruta_archivo || ev.path || '',
           comentario:
             ev.comentario ||
@@ -191,7 +206,12 @@
           tipoArchivo: ev.tipo_archivo || ev.tipoArchivo || '',
           nombre: fileNameFromUrl(ev.url || ev.ruta_archivo || ev.path || ''),
         }))
-        .filter((ev: any) => ev.url),
+        .filter((ev: any) => {
+          const planoIdx = unpacked.meta.localizacion?.habilitada
+            ? unpacked.meta.localizacion?.planoIndex
+            : undefined
+          return ev.url && ev._rawIdx !== planoIdx
+        }),
       historialModificaciones: [],
       estatusReporte: estatusLabel(raw.estatus),
       estatusRaw: String(raw.estatus || ''),
@@ -687,21 +707,48 @@
       }
     }
 
+    // 6.5 LOCALIZACIÓN (opcional: plano / Maps con marcadores C1, C2...)
+    if (r.localizacion?.planoUrl) {
+      pushSectionTitle('LOCALIZACIÓN')
+      const pinsHtml = (r.localizacion.marcadores || [])
+        .map((m: any) => {
+          const lbl = esc(m.label || `C${Number(m.evidenciaIndex || 0) + 1}`)
+          const left = `${(Number(m.x || 0) * 100).toFixed(2)}%`
+          const top = `${(Number(m.y || 0) * 100).toFixed(2)}%`
+          return `<div style="position:absolute;left:${left};top:${top};transform:translate(-50%,-50%);min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#dc2626;color:#ffffff;border:1.5px solid #ffffff;font-family:Arial,Helvetica,sans-serif;font-size:8pt;font-weight:700;line-height:17px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,0.35);">${lbl}</div>`
+        })
+        .join('')
+      units.push(
+        wrapUnit(`
+          <div style="border:1px solid #cbd5e1;border-radius:2px;padding:6px;background:#ffffff;text-align:center;margin:2px 0 10px 0;">
+            <div style="position:relative;display:inline-block;max-width:100%;">
+              <img src="${esc(r.localizacion.planoUrl)}" style="max-width:100%;max-height:220px;height:auto;width:auto;display:block;margin:0 auto;" />
+              ${pinsHtml}
+            </div>
+          </div>
+        `)
+      )
+    }
+
     // 7. EVIDENCIA FOTOGRÁFICA (cada fila de 2 fotos es un bloque independiente para paginar sin cortes)
     pushSectionTitle('EVIDENCIA FOTOGRÁFICA')
     if (r.evidenciaFotografica && r.evidenciaFotografica.length > 0) {
       for (let i = 0; i < r.evidenciaFotografica.length; i += 2) {
         const left = r.evidenciaFotografica[i]
         const right = r.evidenciaFotografica[i + 1]
-        const renderCell = (ev: any) => {
+        const renderCell = (ev: any, cellIdx: number) => {
           if (!ev) return ''
+          const cTag = r.localizacion ? `C${cellIdx + 1}` : ''
           const mediaHtml = isImageEvidence(ev)
             ? `<div style="border:1px solid #cbd5e1;border-radius:2px;padding:3px;background:#ffffff;text-align:center;">
                  <img src="${esc(ev.url)}" style="width:100%;max-height:156px;height:auto;object-fit:contain;display:block;margin:0 auto;" />
                </div>`
             : `<div style="padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:8.5pt;color:#0f172a;">Documento: ${esc(ev.nombre || ev.url)}</div>`
-          const capHtml = ev.comentario
-            ? `<div style="font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#0f172a;line-height:1.3;margin-top:4px;text-align:left;">${esc(ev.comentario)}</div>`
+          const capText = cTag
+            ? `${cTag}${ev.comentario ? ` — ${ev.comentario}` : ''}`
+            : ev.comentario || ''
+          const capHtml = capText
+            ? `<div style="font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#0f172a;line-height:1.3;margin-top:4px;text-align:left;">${cTag ? `<strong style="color:#dc2626;">${esc(cTag)}</strong>${ev.comentario ? ` — ${esc(ev.comentario)}` : ''}` : esc(ev.comentario)}</div>`
             : ''
           return mediaHtml + capHtml
         }
@@ -710,8 +757,8 @@
           wrapUnit(`
             <table style="width:100%;border-collapse:collapse;table-layout:fixed;margin:2px 0 8px 0;">
               <tr>
-                <td style="width:50%;padding:0 6px 0 0;vertical-align:top;">${renderCell(left)}</td>
-                <td style="width:50%;padding:0 0 0 6px;vertical-align:top;">${renderCell(right)}</td>
+                <td style="width:50%;padding:0 6px 0 0;vertical-align:top;">${renderCell(left, i)}</td>
+                <td style="width:50%;padding:0 0 0 6px;vertical-align:top;">${renderCell(right, i + 1)}</td>
               </tr>
             </table>
           `)
@@ -1468,8 +1515,28 @@
                     <span>{{ item.nombre || 'Documento adjunto' }}</span>
                   </a>
                   <p class="evidence-comment-text text-sm text-gray-600 mt-2">
+                    <span v-if="report.localizacion" class="c-tag-inline">C{{ Number(idx) + 1 }}</span>
                     {{ item.comentario || 'Sin comentario' }}
                   </p>
+                </div>
+              </div>
+              <div v-if="report.localizacion?.planoUrl" class="loc-detail-box">
+                <h3>Localización sobre plano / Maps</h3>
+                <div class="loc-detail-wrap">
+                  <img
+                    :src="report.localizacion.planoUrl"
+                    alt="Plano de localización"
+                    class="loc-detail-img cursor-pointer"
+                    @click="previewUrl = report.localizacion.planoUrl"
+                  />
+                  <div
+                    v-for="m in report.localizacion.marcadores"
+                    :key="m.evidenciaIndex"
+                    class="loc-detail-pin"
+                    :style="{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }"
+                  >
+                    {{ m.label || `C${m.evidenciaIndex + 1}` }}
+                  </div>
                 </div>
               </div>
               <button
@@ -2778,5 +2845,59 @@
       page-break-after: auto;
       break-after: auto;
     }
+  }
+
+  .c-tag-inline {
+    display: inline-block;
+    background: #dc2626;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 999px;
+    margin-right: 4px;
+  }
+  .loc-detail-box {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+  }
+  .loc-detail-box h3 {
+    margin: 0 0 8px 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+  }
+  .loc-detail-wrap {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .loc-detail-img {
+    display: block;
+    max-width: 100%;
+    max-height: 360px;
+    width: auto;
+    height: auto;
+  }
+  .loc-detail-pin {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    min-width: 24px;
+    height: 24px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #fff;
+    border: 2px solid #fff;
+    font-size: 11px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
   }
 </style>
