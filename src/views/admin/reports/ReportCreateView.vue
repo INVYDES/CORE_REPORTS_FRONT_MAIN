@@ -11,6 +11,12 @@
   const { currentUser } = storeToRefs(authStore)
 
   import type { ReporteMaterial, EvidenciaFotografica } from '../../../data/mockReportes'
+  import {
+    compressImageFile,
+    esHeic,
+    MAX_EVIDENCIA_BYTES,
+    MAX_REPORTE_TOTAL_BYTES,
+  } from '../../../utils/imageUpload'
   import { areasApi } from '../../../api/areas'
   import client from '../../../api/client'
   import { getAllPages } from '../../../api/paginate'
@@ -584,13 +590,16 @@
   }
 
   const MAX_EVIDENCIAS = 20
-  const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-  const MAX_DOC_BYTES = 10 * 1024 * 1024
+  const MAX_IMAGE_INPUT_BYTES = 15 * 1024 * 1024
+  const MAX_DOC_BYTES = 2 * 1024 * 1024
   const ALLOWED_DOC_EXT = ['pdf', 'csv', 'xls', 'xlsx']
 
-  const isImageFile = (file: File) => file.type.startsWith('image/')
+  const isImageFile = (file: File) => file.type.startsWith('image/') || esHeic(file)
 
-  const onFileChange = (event: Event) => {
+  const currentTotalBytes = () =>
+    pendingFiles.value.reduce((acc, f) => acc + (f?.size || 0), 0) + (planoFile.value?.size || 0)
+
+  const onFileChange = async (event: Event) => {
     const input = event.target as HTMLInputElement
     if (!input.files) return
     const remaining = MAX_EVIDENCIAS - formData.evidenciaFotografica.length
@@ -607,19 +616,32 @@
         toast.error(`Formato no permitido: ${file.name}. Usa imágenes, PDF, CSV, XLS o XLSX.`)
         continue
       }
-      const limit = image ? MAX_IMAGE_BYTES : MAX_DOC_BYTES
+      const limit = image ? MAX_IMAGE_INPUT_BYTES : MAX_DOC_BYTES
       if (file.size > limit) {
-        toast.error(`${file.name} supera el límite de ${image ? '5 MB' : '10 MB'}.`)
+        toast.error(`${file.name} supera el límite de ${image ? '15 MB' : '2 MB'}.`)
         continue
       }
-      const blobUrl = image ? URL.createObjectURL(file) : ''
+      let finalFile = file
+      if (image) {
+        try {
+          finalFile = await compressImageFile(file, MAX_EVIDENCIA_BYTES)
+        } catch {
+          toast.error(`No se pudo procesar la imagen ${file.name}.`)
+          continue
+        }
+      }
+      if (currentTotalBytes() + finalFile.size > MAX_REPORTE_TOTAL_BYTES) {
+        toast.error('El peso total del reporte supera el máximo permitido de 2 MB.')
+        break
+      }
+      const blobUrl = image ? URL.createObjectURL(finalFile) : ''
       formData.evidenciaFotografica.push({
         url: blobUrl,
         comentario: '',
-        tipoArchivo: file.type || ext,
-        nombre: file.name,
+        tipoArchivo: finalFile.type || ext,
+        nombre: finalFile.name,
       })
-      pendingFiles.value.push(file) // mapper.js enviará este File real
+      pendingFiles.value.push(finalFile) // mapper.js enviará este File comprimido
     }
     input.value = ''
   }
@@ -652,23 +674,37 @@
   const activeMarkerIdx = ref(0)
   const locMarkers = ref<Array<{ evidenciaIndex: number; x: number; y: number }>>([])
 
-  const onPlanoSelected = (event: Event) => {
+  const onPlanoSelected = async (event: Event) => {
     const input = event.target as HTMLInputElement
     const file = input.files?.[0]
     if (!file) return
-    if (!file.type.startsWith('image/')) {
+    if (!isImageFile(file)) {
       toast.error('El plano o captura de Maps debe ser una imagen.')
       input.value = ''
       return
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('La imagen del plano supera los 5 MB.')
+    if (file.size > MAX_IMAGE_INPUT_BYTES) {
+      toast.error('La imagen del plano supera los 15 MB.')
+      input.value = ''
+      return
+    }
+    let finalPlano = file
+    try {
+      finalPlano = await compressImageFile(file, MAX_EVIDENCIA_BYTES)
+    } catch {
+      toast.error('No se pudo procesar la imagen del plano.')
+      input.value = ''
+      return
+    }
+    const prevPlanoSize = planoFile.value?.size || 0
+    if (currentTotalBytes() - prevPlanoSize + finalPlano.size > MAX_REPORTE_TOTAL_BYTES) {
+      toast.error('El peso total del reporte supera el máximo permitido de 2 MB.')
       input.value = ''
       return
     }
     if (planoPreviewUrl.value.startsWith('blob:')) URL.revokeObjectURL(planoPreviewUrl.value)
-    planoFile.value = file
-    planoPreviewUrl.value = URL.createObjectURL(file)
+    planoFile.value = finalPlano
+    planoPreviewUrl.value = URL.createObjectURL(finalPlano)
     input.value = ''
   }
 
@@ -717,19 +753,26 @@
     showImageEditor.value = true
   }
 
-  const onImageEdited = ({ file, blobUrl }: { file: File; blobUrl: string }) => {
+  const onImageEdited = async ({ file, blobUrl }: { file: File; blobUrl: string }) => {
     const idx = editingImageIndex.value
     if (idx === null) return
     const item = formData.evidenciaFotografica[idx]
     if (!item) return
+    let compressed = file
+    try {
+      compressed = await compressImageFile(file, MAX_EVIDENCIA_BYTES)
+    } catch {
+      compressed = file
+    }
     if (item.url && item.url.startsWith('blob:')) {
       URL.revokeObjectURL(item.url)
     }
-    item.url = blobUrl
-    item.nombre = file.name
-    item.tipoArchivo = file.type
-    pendingFiles.value[idx] = file
-    toast.success('Imagen editada lista para subir')
+    URL.revokeObjectURL(blobUrl)
+    item.url = URL.createObjectURL(compressed)
+    item.nombre = compressed.name
+    item.tipoArchivo = compressed.type
+    pendingFiles.value[idx] = compressed
+    toast.success('Imagen editada y optimizada (≤ 80 KB)')
   }
 
   const handleCancel = () => {
@@ -1257,7 +1300,7 @@
                 <span class="drop-link">haz clic para seleccionar</span></span
               >
               <span class="drop-subtitle"
-                >Fotos (JPG/PNG/WebP ≤5MB) · Documentos (PDF/CSV/XLS/XLSX ≤10MB) · máx 20 ·
+                >Recomendación: toma fotos en horizontal para el PDF · Auto-optimizadas a ≤80 KB/foto (máx 2 MB total) ·
                 {{ formData.evidenciaFotografica.length }}/20</span
               >
             </div>

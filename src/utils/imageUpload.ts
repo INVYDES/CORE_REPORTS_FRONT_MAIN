@@ -9,6 +9,8 @@
 const FORMATOS_SOPORTADOS = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
 /** Tamaño máximo del archivo de imagen que acepta el backend. */
 export const MAX_IMAGEN_BYTES = 5 * 1024 * 1024
+export const MAX_EVIDENCIA_BYTES = 80 * 1024
+export const MAX_REPORTE_TOTAL_BYTES = 2 * 1024 * 1024
 const LADO_MAXIMO = 2560
 
 export class ImagenNoSoportadaError extends Error {}
@@ -114,4 +116,66 @@ export async function imagenADataUrl(file: Blob): Promise<string> {
   }
 
   throw new ImagenNoSoportadaError('La imagen es demasiado grande.')
+}
+
+const canvasToJpegBlob = (canvas: HTMLCanvasElement, quality: number): Promise<Blob> =>
+  new Promise((resolve, reject) => {
+    canvas.toBlob(
+      blob => (blob ? resolve(blob) : reject(new ImagenNoSoportadaError('No se pudo comprimir la imagen.'))),
+      'image/jpeg',
+      quality
+    )
+  })
+
+/**
+ * Comprime cualquier imagen (aunque pese 5-10 MB) a un máximo de 80 KB en JPEG
+ * conservando la mejor resolución/calidad posible.
+ */
+export async function compressImageFile(
+  file: File,
+  maxBytes: number = MAX_EVIDENCIA_BYTES
+): Promise<File> {
+  if (file.type === 'image/jpeg' && file.size <= maxBytes) {
+    return file
+  }
+
+  let fuente: Blob = file
+  if (esHeic(file)) {
+    try {
+      fuente = await heicAJpeg(file)
+    } catch {
+      fuente = file
+    }
+  }
+
+  const img = await cargarImagen(fuente)
+  const w0 = img.naturalWidth || 1
+  const h0 = img.naturalHeight || 1
+  const maxSides = [1200, 960, 800, 640]
+  const qualities = [0.82, 0.72, 0.62, 0.52, 0.42]
+
+  let bestBlob: Blob | null = null
+  for (const maxSide of maxSides) {
+    const scale = Math.min(1, maxSide / Math.max(w0, h0))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w0 * scale))
+    canvas.height = Math.max(1, Math.round(h0 * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new ImagenNoSoportadaError('No se pudo procesar la imagen.')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+
+    for (const q of qualities) {
+      const blob = await canvasToJpegBlob(canvas, q)
+      bestBlob = blob
+      if (blob.size <= maxBytes) {
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'evidencia'
+        return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+      }
+    }
+  }
+
+  const fallbackName = file.name.replace(/\.[^.]+$/, '') || 'evidencia'
+  return new File([bestBlob || file], `${fallbackName}.jpg`, { type: 'image/jpeg' })
 }

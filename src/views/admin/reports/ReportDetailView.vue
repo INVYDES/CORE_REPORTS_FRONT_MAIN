@@ -740,8 +740,8 @@
           if (!ev) return ''
           const cTag = r.localizacion ? `C${cellIdx + 1}` : ''
           const mediaHtml = isImageEvidence(ev)
-            ? `<div style="text-align:center;">
-                 <img src="${esc(ev.url)}" style="max-width:100%;max-height:156px;width:auto;height:auto;display:block;margin:0 auto;" />
+            ? `<div style="height:152px;display:flex;align-items:center;justify-content:center;background:#f8fafc;border-radius:4px;overflow:hidden;">
+                 <img src="${esc(ev.url)}" style="max-width:100%;max-height:152px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto;" />
                </div>`
             : `<div style="padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:8.5pt;color:#0f172a;">Documento: ${esc(ev.nombre || ev.url)}</div>`
           const capText = cTag
@@ -861,6 +861,19 @@
 
       if (curUnits.length > 0 || pages.length === 0) {
         pages.push(curUnits)
+      }
+
+      // Evitar títulos de sección huérfanos al final de cualquier página
+      for (let p = 0; p < pages.length - 1; p++) {
+        const curPage = pages[p]!
+        const nxtPage = pages[p + 1]!
+        while (
+          curPage.length > 0 &&
+          curPage[curPage.length - 1]?.includes('data-keep-next="1"')
+        ) {
+          const orphanTitle = curPage.pop()
+          if (orphanTitle) nxtPage.unshift(orphanTitle)
+        }
       }
 
       // Evitar que las firmas queden solas en la última página:
