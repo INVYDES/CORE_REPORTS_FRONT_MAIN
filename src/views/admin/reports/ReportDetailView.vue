@@ -863,21 +863,51 @@
         pages.push(curUnits)
       }
 
+      // Evitar que las firmas queden solas en la última página:
+      // si la última página solo tiene el bloque de firmas, mover al menos
+      // la última unidad de contenido (y su título si tenía data-keep-next) desde la página anterior.
+      if (pages.length >= 2) {
+        const lastPage = pages[pages.length - 1]!
+        const prevPage = pages[pages.length - 2]!
+        if (lastPage.length === 1 && lastPage[0]?.includes('signatures-block') && prevPage.length >= 2) {
+          const moved = prevPage.pop()
+          if (moved) lastPage.unshift(moved)
+          if (
+            prevPage.length >= 2 &&
+            prevPage[prevPage.length - 1]?.includes('data-keep-next="1"')
+          ) {
+            const movedTitle = prevPage.pop()
+            if (movedTitle) lastPage.unshift(movedTitle)
+          }
+        }
+      }
+
       const totalPages = pages.length
       const sheetVisualStyle = forExport
-        ? `width:${PDF_SHEET_W_PX}px;height:${PDF_SHEET_H_PX}px;padding:${PDF_MARGIN_1CM_PX}px;margin:0;background:#ffffff;color:#0f172a;box-sizing:border-box;overflow:hidden;position:relative;`
-        : `width:${PDF_SHEET_W_PX}px;height:${PDF_SHEET_H_PX}px;padding:${PDF_MARGIN_1CM_PX}px;margin:0 auto 22px auto;background:#ffffff;color:#0f172a;box-sizing:border-box;overflow:hidden;position:relative;box-shadow:0 4px 22px rgba(0,0,0,0.38);border-radius:2px;`
+        ? `width:${PDF_SHEET_W_PX}px;height:${PDF_SHEET_H_PX}px;padding:${PDF_MARGIN_1CM_PX}px;margin:0;background:#ffffff;color:#0f172a;box-sizing:border-box;overflow:hidden;position:relative;display:flex;flex-direction:column;`
+        : `width:${PDF_SHEET_W_PX}px;height:${PDF_SHEET_H_PX}px;padding:${PDF_MARGIN_1CM_PX}px;margin:0 auto 22px auto;background:#ffffff;color:#0f172a;box-sizing:border-box;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 4px 22px rgba(0,0,0,0.38);border-radius:2px;`
 
       return pages
-        .map(
-          (pageContent, idx) => `
+        .map((pageContent, idx) => {
+          const isLast = idx === totalPages - 1
+          const contentHtml = pageContent
+            .map(unit =>
+              isLast && unit.includes('signatures-block')
+                ? unit.replace(
+                    'class="pdf-unit-wrap"',
+                    'class="pdf-unit-wrap" style="margin-top:auto;padding-top:12px;"'
+                  )
+                : unit
+            )
+            .join('')
+          return `
 <div class="pdf-page-sheet" data-page="${idx + 1}" style="${sheetVisualStyle}">
   ${buildReportHeaderHtml(idx + 1, totalPages)}
-  <div class="pdf-page-body" style="width:100%;box-sizing:border-box;">
-    ${pageContent.join('')}
+  <div class="pdf-page-body" style="width:100%;box-sizing:border-box;flex:1;display:flex;flex-direction:column;min-height:0;">
+    ${contentHtml}
   </div>
 </div>`
-        )
+        })
         .join('')
     } finally {
       if (probe.parentNode) {
