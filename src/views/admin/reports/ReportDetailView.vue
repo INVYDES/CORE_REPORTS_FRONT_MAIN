@@ -720,7 +720,7 @@
         .join('')
       units.push(
         wrapUnit(`
-          <div style="border:1px solid #cbd5e1;border-radius:2px;padding:6px;background:#ffffff;text-align:center;margin:2px 0 10px 0;">
+          <div style="text-align:center;margin:2px 0 10px 0;">
             <div style="position:relative;display:inline-block;max-width:100%;">
               <img src="${esc(r.localizacion.planoUrl)}" style="max-width:100%;max-height:220px;height:auto;width:auto;display:block;margin:0 auto;" />
               ${pinsHtml}
@@ -740,8 +740,8 @@
           if (!ev) return ''
           const cTag = r.localizacion ? `C${cellIdx + 1}` : ''
           const mediaHtml = isImageEvidence(ev)
-            ? `<div style="border:1px solid #cbd5e1;border-radius:2px;padding:3px;background:#ffffff;text-align:center;">
-                 <img src="${esc(ev.url)}" style="width:100%;max-height:156px;height:auto;object-fit:contain;display:block;margin:0 auto;" />
+            ? `<div style="text-align:center;">
+                 <img src="${esc(ev.url)}" style="max-width:100%;max-height:156px;width:auto;height:auto;display:block;margin:0 auto;" />
                </div>`
             : `<div style="padding:10px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:8.5pt;color:#0f172a;">Documento: ${esc(ev.nombre || ev.url)}</div>`
           const capText = cTag
