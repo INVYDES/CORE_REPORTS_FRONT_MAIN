@@ -182,6 +182,7 @@
           responsableId: x.responsable_id ?? null,
           tipoReporte: tipoLabel(x.tipo),
           origenDatosId: x.ticket_id ?? x.servicio_id ?? null,
+          reporteOrigenId: x.reporte_origen_id ?? null,
           originFolio: origen?.folio || '',
           originAsunto: origen?.asunto || '',
           fechaRaw: String(x.fecha_inicio || utcALocal(x.created_at)).slice(0, 10),
@@ -371,9 +372,10 @@
 
     const groupStats = new Map<string, { hasFinalizado: boolean; parcialCount: number }>()
     const getGroupKey = (r: any): string | null => {
-      if (!r.origenDatosId) return null
-      if (r.tipoReporte === 'Ticket') return `ticket:${r.origenDatosId}`
-      if (r.tipoReporte === 'Servicio Programado') return `servicio:${r.origenDatosId}`
+      if (r.tipoReporte === 'Ticket' && r.origenDatosId) return `ticket:${r.origenDatosId}`
+      if (r.tipoReporte === 'Servicio Programado' && r.origenDatosId)
+        return `servicio:${r.origenDatosId}`
+      if (r.tipoReporte === 'Libre') return `libre:${r.reporteOrigenId || r.idReporte}`
       return null
     }
     const isFinalizado = (r: any) => {
