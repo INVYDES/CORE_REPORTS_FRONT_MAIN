@@ -772,7 +772,7 @@
     item.nombre = compressed.name
     item.tipoArchivo = compressed.type
     pendingFiles.value[idx] = compressed
-    toast.success('Imagen editada y optimizada (≤ 80 KB)')
+    toast.success('Imagen editada y optimizada (≤ 100 KB)')
   }
 
   const handleCancel = () => {

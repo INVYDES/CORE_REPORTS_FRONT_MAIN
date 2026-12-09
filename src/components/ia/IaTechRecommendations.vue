@@ -2,7 +2,7 @@
   import { ref, watch, onMounted } from 'vue'
   import { Sparkles, Check, AlertTriangle, UserCheck } from 'lucide-vue-next'
   import { getToken } from '../../api/session'
-  import { appBase } from '../../utils/basePath'
+  import client from '../../api/client'
 
   interface RecomendacionTecnico {
     ranking: number
@@ -34,9 +34,6 @@
   const sintomaClave = ref<string | null>(null)
   const resumenTicket = ref<string | null>(null)
 
-  const getIaEndpoint = () =>
-    import.meta.env.DEV ? 'http://localhost:8000/ia_module/api.php' : `${appBase}ia_module/api.php`
-
   const fetchRecomendaciones = async () => {
     const token = getToken()
     if (!token) {
@@ -44,36 +41,23 @@
       return
     }
 
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 2000)
-
     try {
-      const qs = new URLSearchParams({
+      const params: Record<string, any> = {
         action: 'recomendar_tecnico',
         tipo_origen: props.tipoOrigen,
-      })
+      }
       if (props.referenciaId && Number(props.referenciaId) > 0) {
-        qs.set('referencia_id', String(props.referenciaId))
+        params.referencia_id = Number(props.referenciaId)
       }
       if (props.categoria && props.categoria.trim()) {
-        qs.set('categoria', props.categoria.trim())
+        params.categoria = props.categoria.trim()
       }
 
-      const resp = await fetch(`${getIaEndpoint()}?${qs.toString()}`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        signal: controller.signal,
+      const { data } = await client.get('/ia', {
+        params,
+        timeout: 6000,
       })
 
-      if (!resp.ok) {
-        iaActiva.value = false
-        return
-      }
-
-      const data = await resp.json()
       if (!data?.ok || !data?.ia_activa || !Array.isArray(data.recomendaciones)) {
         iaActiva.value = false
         recomendaciones.value = []
@@ -89,8 +73,6 @@
       // Fallback silencioso: nunca interrumpe el flujo normal de asignación
       iaActiva.value = false
       recomendaciones.value = []
-    } finally {
-      window.clearTimeout(timer)
     }
   }
 

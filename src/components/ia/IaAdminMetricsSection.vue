@@ -11,7 +11,7 @@
     Cpu,
   } from 'lucide-vue-next'
   import { getToken } from '../../api/session'
-  import { appBase } from '../../utils/basePath'
+  import client from '../../api/client'
 
   const props = defineProps<{ selectedTechnician?: number | null }>()
   const iaActiva = ref(false)
@@ -30,9 +30,6 @@
 
   const selectedMes = ref(currentMonthStr())
 
-  const getIaEndpoint = () =>
-    import.meta.env.DEV ? 'http://localhost:8000/ia_module/api.php' : `${appBase}ia_module/api.php`
-
   const fetchMetrics = async () => {
     const token = getToken()
     if (!token) {
@@ -41,29 +38,15 @@
     }
 
     loading.value = true
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 5000)
 
     try {
-      const qs = new URLSearchParams({
-        action: 'metricas_ia',
-        mes: selectedMes.value,
-      })
-      const resp = await fetch(`${getIaEndpoint()}?${qs.toString()}`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
+      const { data: json } = await client.get('/ia', {
+        params: {
+          action: 'metricas_ia',
+          mes: selectedMes.value,
         },
-        signal: controller.signal,
+        timeout: 8000,
       })
-
-      if (!resp.ok) {
-        iaActiva.value = false
-        return
-      }
-
-      const json = await resp.json()
       if (!json?.ok || !json?.ia_activa) {
         iaActiva.value = false
         data.value = null
@@ -76,7 +59,6 @@
       // Fallback silencioso para no afectar la vista principal de Métricas
       iaActiva.value = false
     } finally {
-      window.clearTimeout(timer)
       loading.value = false
     }
   }
@@ -87,21 +69,18 @@
     justifyingId.value = parche.analisis_id || parche.ticket_id
 
     try {
-      const resp = await fetch(`${getIaEndpoint()}?action=justificar_parche`, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      const { status } = await client.post(
+        '/ia',
+        {
+          action: 'justificar_parche',
           analisis_id: parche.analisis_id,
           ticket_id: parche.ticket_id,
           tipo_origen: parche.tipo_origen,
           parche_justificado: !parche.parche_justificado,
-        }),
-      })
-      if (resp.ok) {
+        },
+        { timeout: 6000 }
+      )
+      if (status >= 200 && status < 300) {
         await fetchMetrics()
       }
     } catch {
@@ -118,21 +97,16 @@
     queueMessage.value = ''
 
     try {
-      const resp = await fetch(`${getIaEndpoint()}?action=procesar_cola`, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-      })
-      if (resp.ok) {
-        const json = await resp.json()
-        const r = json?.resultado
-        if (r) {
-          queueMessage.value = `Cola procesada: ${r.procesados ?? 0} analizados, ${r.errores ?? 0} pendientes/error.`
-        }
-        await fetchMetrics()
+      const { data: json } = await client.post(
+        '/ia',
+        { action: 'procesar_cola' },
+        { timeout: 15000 }
+      )
+      const r = json?.resultado
+      if (r) {
+        queueMessage.value = `Cola procesada: ${r.procesados ?? 0} analizados, ${r.errores ?? 0} pendientes/error.`
       }
+      await fetchMetrics()
     } catch {
       queueMessage.value = 'No se pudo procesar la cola en este momento.'
     } finally {

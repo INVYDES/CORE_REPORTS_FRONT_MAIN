@@ -9,7 +9,7 @@
 const FORMATOS_SOPORTADOS = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
 /** Tamaño máximo del archivo de imagen que acepta el backend. */
 export const MAX_IMAGEN_BYTES = 5 * 1024 * 1024
-export const MAX_EVIDENCIA_BYTES = 80 * 1024
+export const MAX_EVIDENCIA_BYTES = 100 * 1024
 export const MAX_REPORTE_TOTAL_BYTES = 2 * 1024 * 1024
 const LADO_MAXIMO = 2560
 
@@ -127,18 +127,49 @@ const canvasToJpegBlob = (canvas: HTMLCanvasElement, quality: number): Promise<B
     )
   })
 
+const renderScaledJpeg = async (
+  img: HTMLImageElement,
+  maxSide: number,
+  qualities: number[],
+  maxBytes: number
+): Promise<{ matched: Blob | null; last: Blob | null }> => {
+  const w0 = img.naturalWidth || 1
+  const h0 = img.naturalHeight || 1
+  const scale = Math.min(1, maxSide / Math.max(w0, h0))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w0 * scale))
+  canvas.height = Math.max(1, Math.round(h0 * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new ImagenNoSoportadaError('No se pudo procesar la imagen.')
+
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  // Fondo blanco sRGB: JPEG no soporta transparencia y se eliminan metadatos EXIF.
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+
+  let last: Blob | null = null
+  for (const q of qualities) {
+    const blob = await canvasToJpegBlob(canvas, q)
+    last = blob
+    if (blob.size <= maxBytes) {
+      return { matched: blob, last }
+    }
+  }
+  return { matched: null, last }
+}
+
 /**
- * Comprime cualquier imagen (aunque pese 5-10 MB) a un máximo de 80 KB en JPEG
- * conservando la mejor resolución/calidad posible.
+ * Convierte y comprime cualquier imagen a JPEG (.jpg) sRGB sin EXIF:
+ * - Lado más largo máximo 1200 px (sin estirar imágenes más pequeñas).
+ * - Calidad iterativa 80% -> 75% -> 70% -> 65% buscando <= 100 KB.
+ * - Si aún supera 100 KB, reduce el lado largo a 1000 px y repite 80%..65%.
  */
 export async function compressImageFile(
   file: File,
   maxBytes: number = MAX_EVIDENCIA_BYTES
 ): Promise<File> {
-  if (file.type === 'image/jpeg' && file.size <= maxBytes) {
-    return file
-  }
-
   let fuente: Blob = file
   if (esHeic(file)) {
     try {
@@ -149,33 +180,20 @@ export async function compressImageFile(
   }
 
   const img = await cargarImagen(fuente)
-  const w0 = img.naturalWidth || 1
-  const h0 = img.naturalHeight || 1
-  const maxSides = [1200, 960, 800, 640]
-  const qualities = [0.82, 0.72, 0.62, 0.52, 0.42]
+  const baseName = file.name.replace(/\.[^.]+$/, '') || 'evidencia'
+  const qualities = [0.8, 0.75, 0.7, 0.65]
 
-  let bestBlob: Blob | null = null
-  for (const maxSide of maxSides) {
-    const scale = Math.min(1, maxSide / Math.max(w0, h0))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(w0 * scale))
-    canvas.height = Math.max(1, Math.round(h0 * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new ImagenNoSoportadaError('No se pudo procesar la imagen.')
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-
-    for (const q of qualities) {
-      const blob = await canvasToJpegBlob(canvas, q)
-      bestBlob = blob
-      if (blob.size <= maxBytes) {
-        const baseName = file.name.replace(/\.[^.]+$/, '') || 'evidencia'
-        return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
-      }
-    }
+  const pass1 = await renderScaledJpeg(img, 1200, qualities, maxBytes)
+  if (pass1.matched) {
+    return new File([pass1.matched], `${baseName}.jpg`, { type: 'image/jpeg' })
   }
 
-  const fallbackName = file.name.replace(/\.[^.]+$/, '') || 'evidencia'
-  return new File([bestBlob || file], `${fallbackName}.jpg`, { type: 'image/jpeg' })
+  const pass2 = await renderScaledJpeg(img, 1000, qualities, maxBytes)
+  if (pass2.matched) {
+    return new File([pass2.matched], `${baseName}.jpg`, { type: 'image/jpeg' })
+  }
+
+  const fallback = await renderScaledJpeg(img, 850, [0.65, 0.6], maxBytes)
+  const finalBlob = fallback.matched || fallback.last || pass2.last || pass1.last || file
+  return new File([finalBlob], `${baseName}.jpg`, { type: 'image/jpeg' })
 }
