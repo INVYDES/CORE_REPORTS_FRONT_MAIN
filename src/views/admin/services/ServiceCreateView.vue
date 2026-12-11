@@ -409,8 +409,8 @@
 
         <div class="divider"></div>
 
-        <div class="form-actions" style="justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
-          <div class="flex flex-wrap items-center gap-2">
+        <div class="form-actions">
+          <div class="form-actions-group">
             <input
               ref="xmlInputRef"
               type="file"
@@ -421,24 +421,24 @@
             <button
               type="button"
               @click="triggerXmlUpload"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2.5 cursor-pointer transition shadow-sm"
+              class="btn-xml-import"
             >
-              <Upload :size="16" />
+              <Upload :size="15" />
               <span>Importar .xml (MS Project)</span>
             </button>
             <button
               type="button"
               @click="onDownloadSampleXml"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2.5 cursor-pointer transition"
+              class="btn-xml-sample"
             >
-              <Download :size="16" />
-              <span>Descargar ejemplo .xml</span>
+              <Download :size="15" />
+              <span>Ejemplo .xml</span>
             </button>
           </div>
-          <div class="flex items-center gap-2.5">
+          <div class="form-actions-group">
             <button type="button" @click="router.back()" class="btn-cancelar">Cancelar</button>
             <button type="submit" class="btn-enviar" :disabled="isSubmitting">
-              <Save :size="18" style="margin-right: 8px" />
+              <Save :size="15" style="margin-right: 6px" />
               {{ isSubmitting ? 'Programando...' : 'Programar Servicio' }}
             </button>
           </div>
@@ -748,41 +748,75 @@
 
   .form-actions {
     display: flex;
-    gap: 1rem;
+    gap: 0.5rem;
     flex-direction: column-reverse;
+  }
+
+  .form-actions-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
   }
 
   @media (min-width: 768px) {
     .form-actions {
       flex-direction: row;
-      justify-content: flex-end;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .form-actions-group {
+      flex-wrap: nowrap;
+    }
+  }
+
+  .btn-xml-import,
+  .btn-xml-sample,
+  .btn-enviar,
+  .btn-cancelar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 40px;
+    padding: 0 0.9rem;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+  }
+
+  .btn-xml-import {
+    background: #4f46e5;
+    color: #ffffff;
+    border: none;
+    &:hover {
+      background: #4338ca;
+    }
+  }
+
+  .btn-xml-sample {
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    &:hover {
+      background: #f8fafc;
     }
   }
 
   .btn-enviar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     background: #2563eb;
     color: white;
     border: none;
-    min-height: 48px;
-    padding: 0 2rem;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 1rem;
-    cursor: pointer;
-    transition: background 0.2s;
-    width: 100%;
 
     &:hover {
       background: #1d4ed8;
-    }
-  }
-
-  @media (min-width: 768px) {
-    .btn-enviar {
-      width: auto;
     }
   }
 
@@ -790,14 +824,6 @@
     background: white;
     color: #64748b;
     border: 1px solid #cbd5e1;
-    min-height: 48px;
-    padding: 0 1.5rem;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 1rem;
-    cursor: pointer;
-    transition: all 0.2s;
-    width: 100%;
 
     &:hover {
       background: #f8fafc;
@@ -806,6 +832,9 @@
   }
 
   @media (min-width: 768px) {
+    .btn-xml-import,
+    .btn-xml-sample,
+    .btn-enviar,
     .btn-cancelar {
       width: auto;
     }
