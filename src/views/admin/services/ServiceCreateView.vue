@@ -238,36 +238,9 @@
 <template>
   <div class="page-container-create-service">
     <!-- Header -->
-    <header class="form-header flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1>Programar Nuevo Servicio</h1>
-        <p class="subtitle">Complete los detalles para agendar la actividad de mantenimiento.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <input
-          ref="xmlInputRef"
-          type="file"
-          accept=".xml,text/xml,application/xml"
-          class="hidden"
-          @change="onXmlFileSelected"
-        />
-        <button
-          type="button"
-          @click="triggerXmlUpload"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 cursor-pointer transition shadow-sm"
-        >
-          <Upload :size="15" />
-          <span>Importar .xml (MS Project)</span>
-        </button>
-        <button
-          type="button"
-          @click="onDownloadSampleXml"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2 cursor-pointer transition"
-        >
-          <Download :size="15" />
-          <span>Descargar ejemplo .xml</span>
-        </button>
-      </div>
+    <header class="form-header">
+      <h1>Programar Nuevo Servicio</h1>
+      <p class="subtitle">Complete los detalles para agendar la actividad de mantenimiento.</p>
     </header>
 
     <!-- Body card -->
@@ -436,12 +409,39 @@
 
         <div class="divider"></div>
 
-        <div class="form-actions">
-          <button type="button" @click="router.back()" class="btn-cancelar">Cancelar</button>
-          <button type="submit" class="btn-enviar" :disabled="isSubmitting">
-            <Save :size="18" style="margin-right: 8px" />
-            {{ isSubmitting ? 'Programando...' : 'Programar Servicio' }}
-          </button>
+        <div class="form-actions" style="justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              ref="xmlInputRef"
+              type="file"
+              accept=".xml,text/xml,application/xml"
+              class="hidden"
+              @change="onXmlFileSelected"
+            />
+            <button
+              type="button"
+              @click="triggerXmlUpload"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2.5 cursor-pointer transition shadow-sm"
+            >
+              <Upload :size="16" />
+              <span>Importar .xml (MS Project)</span>
+            </button>
+            <button
+              type="button"
+              @click="onDownloadSampleXml"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2.5 cursor-pointer transition"
+            >
+              <Download :size="16" />
+              <span>Descargar ejemplo .xml</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <button type="button" @click="router.back()" class="btn-cancelar">Cancelar</button>
+            <button type="submit" class="btn-enviar" :disabled="isSubmitting">
+              <Save :size="18" style="margin-right: 8px" />
+              {{ isSubmitting ? 'Programando...' : 'Programar Servicio' }}
+            </button>
+          </div>
         </div>
       </form>
     </div>
