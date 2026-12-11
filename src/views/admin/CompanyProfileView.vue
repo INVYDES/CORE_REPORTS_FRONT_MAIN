@@ -1,8 +1,9 @@
 <script setup lang="ts">
-  import { ref, computed, onMounted } from 'vue'
+  import { ref, computed, watch, onMounted } from 'vue'
   import { useRouter } from 'vue-router'
   import { useAuthStore } from '../../stores/authStore'
   import { storeToRefs } from 'pinia'
+  import QRCode from 'qrcode'
   import client from '../../api/client'
   import { getAllPages } from '../../api/paginate'
   import SelectorPasarela from '../../components/shared/SelectorPasarela.vue'
@@ -28,6 +29,8 @@
     Send,
     ShieldAlert,
     ArrowRight,
+    QrCode,
+    Download,
   } from 'lucide-vue-next'
 
   const router = useRouter()
@@ -76,11 +79,111 @@
   }
 
   const copiedPublicLink = ref(false)
+  const qrPreviewDataUrl = ref('')
   const publicLink = computed(() => {
     if (!company.value?.slug) return ''
     const origin = window.location.origin
     return `${origin}/solicitar/${company.value.slug}`
   })
+
+  watch(
+    publicLink,
+    async link => {
+      if (!link) {
+        qrPreviewDataUrl.value = ''
+        return
+      }
+      try {
+        qrPreviewDataUrl.value = await QRCode.toDataURL(link, {
+          width: 240,
+          margin: 2,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        })
+      } catch {
+        qrPreviewDataUrl.value = ''
+      }
+    },
+    { immediate: true }
+  )
+
+  const triggerDownload = (href: string, filename: string) => {
+    const a = document.createElement('a')
+    a.href = href
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+  }
+
+  const downloadPublicQrPng = async () => {
+    if (!publicLink.value) return
+    try {
+      const qrDataUrl = await QRCode.toDataURL(publicLink.value, {
+        width: 760,
+        margin: 2,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      })
+      const img = new Image()
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve()
+        img.onerror = () => reject(new Error('QR load error'))
+        img.src = qrDataUrl
+      })
+
+      const canvas = document.createElement('canvas')
+      canvas.width = 880
+      canvas.height = 1040
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.strokeStyle = '#cbd5e1'
+      ctx.lineWidth = 4
+      ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36)
+
+      const nombreEmpresa = (company.value?.nombre || 'Portal de Clientes').trim()
+      ctx.fillStyle = '#0f172a'
+      ctx.font = 'bold 30px Arial, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(nombreEmpresa.slice(0, 42), canvas.width / 2, 84)
+
+      ctx.drawImage(img, 60, 120, 760, 760)
+
+      ctx.fillStyle = '#334155'
+      ctx.font = 'bold 24px Arial, sans-serif'
+      ctx.fillText('Escanea para reportar una falla o solicitar servicio', canvas.width / 2, 940)
+      ctx.fillStyle = '#64748b'
+      ctx.font = '18px Arial, sans-serif'
+      ctx.fillText(publicLink.value, canvas.width / 2, 982)
+
+      triggerDownload(
+        canvas.toDataURL('image/png'),
+        `qr-clientes-${company.value?.slug || 'portal'}.png`
+      )
+      toast.success('Código QR (PNG) descargado')
+    } catch {
+      toast.error('No se pudo generar el código QR')
+    }
+  }
+
+  const downloadPublicQrSvg = async () => {
+    if (!publicLink.value) return
+    try {
+      const svg = await QRCode.toString(publicLink.value, {
+        type: 'svg',
+        margin: 2,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      })
+      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      triggerDownload(url, `qr-clientes-${company.value?.slug || 'portal'}.svg`)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success('Código QR (SVG) descargado')
+    } catch {
+      toast.error('No se pudo generar el QR en SVG')
+    }
+  }
 
   const copyPublicLink = async () => {
     if (!publicLink.value) return
@@ -1177,6 +1280,39 @@
               <ExternalLink :size="15" />
               <span>Ver Formulario</span>
             </a>
+          </div>
+
+          <div v-if="qrPreviewDataUrl" class="flex flex-wrap items-center gap-4 bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <div class="bg-white p-2 rounded border border-slate-200 shrink-0">
+              <img :src="qrPreviewDataUrl" alt="Código QR del enlace público" class="w-28 h-28 block" />
+            </div>
+            <div class="flex flex-col gap-2 flex-1 min-w-[220px]">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <QrCode :size="16" class="text-blue-600" />
+                <span>Código QR para imprimir o compartir</span>
+              </div>
+              <p class="text-xs text-slate-600">
+                Tus clientes pueden escanear este QR con su celular para abrir directamente el formulario de reportes.
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  @click="downloadPublicQrPng"
+                  class="btn-primary flex items-center gap-1.5 text-xs px-3 py-1.5 cursor-pointer"
+                >
+                  <Download :size="14" />
+                  <span>Descargar QR (PNG)</span>
+                </button>
+                <button
+                  type="button"
+                  @click="downloadPublicQrSvg"
+                  class="btn-outline flex items-center gap-1.5 text-xs px-3 py-1.5 cursor-pointer"
+                >
+                  <Download :size="14" />
+                  <span>Descargar SVG</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="bg-blue-50/70 border border-blue-200/60 rounded-lg p-3 text-xs text-blue-800 flex items-start gap-2">
