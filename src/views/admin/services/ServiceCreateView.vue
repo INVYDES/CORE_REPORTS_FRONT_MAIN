@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import { ref, computed, onMounted } from 'vue'
   import { useRouter } from 'vue-router'
-  import { Save } from 'lucide-vue-next'
+  import { Save, Upload, Download, FileCode2, X } from 'lucide-vue-next'
 
   import { serviciosApi } from '../../../api/servicios'
   import { areasApi } from '../../../api/areas'
@@ -9,6 +9,12 @@
   import client from '../../../api/client'
   import { useToast } from 'vue-toastification'
   import IaTechRecommendations from '../../../components/ia/IaTechRecommendations.vue'
+  import {
+    parseMsProjectXml,
+    buildSampleMsProjectXml,
+    downloadXmlFile,
+    type MsProjectImportedTask,
+  } from '../../../utils/msProjectXml'
 
   const router = useRouter()
   const toast = useToast()
@@ -86,6 +92,107 @@
     }
   }
 
+  const xmlInputRef = ref<HTMLInputElement | null>(null)
+  const showImportModal = ref(false)
+  const isImporting = ref(false)
+  const importedTasks = ref<MsProjectImportedTask[]>([])
+  const importDefaults = ref({
+    areaId: null as number | null,
+    sinContrato: true,
+    contratoId: null as number | null,
+    partidaNumero: 1 as number | null,
+    usuarioAsignadoId: '' as number | '',
+  })
+
+  const selectedImportCount = computed(
+    () => importedTasks.value.filter(t => t.include && t.asunto.trim() !== '').length
+  )
+
+  const onDownloadSampleXml = () => {
+    downloadXmlFile(buildSampleMsProjectXml(), 'programa_trabajo_ejemplo_msproject.xml')
+    toast.success('Ejemplo .xml para MS Project descargado')
+  }
+
+  const triggerXmlUpload = () => {
+    xmlInputRef.value?.click()
+  }
+
+  const onXmlFileSelected = async (event: Event) => {
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      const parsed = parseMsProjectXml(text, {
+        techs: realTechs.value,
+        areas: realAreas.value,
+        contratos: realContratos.value,
+      })
+      if (parsed.length === 0) {
+        toast.warning('No se encontraron actividades ejecutables en el archivo XML.')
+        return
+      }
+      importedTasks.value = parsed
+      importDefaults.value = {
+        areaId: formData.value.idSubdependencia,
+        sinContrato: true,
+        contratoId: null,
+        partidaNumero: 1,
+        usuarioAsignadoId: '',
+      }
+      showImportModal.value = true
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo leer el archivo XML de MS Project.')
+    } finally {
+      input.value = ''
+    }
+  }
+
+  const confirmImportXml = async () => {
+    const toImport = importedTasks.value.filter(t => t.include && t.asunto.trim() !== '')
+    if (toImport.length === 0 || isImporting.value) return
+
+    if (!importDefaults.value.sinContrato && !importDefaults.value.contratoId) {
+      toast.warning('Selecciona un Contrato por defecto o marca "Sin Contrato/OC/OT".')
+      return
+    }
+
+    isImporting.value = true
+    try {
+      const payloadItems = toImport.map(t => {
+        const finalContratoId = t.contratoId ?? (importDefaults.value.sinContrato ? null : importDefaults.value.contratoId)
+        const finalPartida = finalContratoId
+          ? (t.partidaNumero || importDefaults.value.partidaNumero || 1)
+          : null
+        const finalAreaId = t.areaId ?? importDefaults.value.areaId
+        const finalTechId = t.usuarioAsignadoId !== '' ? t.usuarioAsignadoId : importDefaults.value.usuarioAsignadoId
+
+        return {
+          asunto: t.asunto,
+          descripcion: t.descripcion || 'Actividad importada desde Microsoft Project',
+          categoria: t.categoria,
+          prioridad: t.prioridad,
+          fecha_asignacion: t.fechaAsignacion,
+          fecha_vencimiento: t.fechaVencimiento,
+          solicitante: t.solicitante || 'Programa MS Project',
+          area_id: finalAreaId,
+          contrato_id: finalContratoId,
+          partida_numero: finalPartida,
+          usuario_asignado_id: finalTechId !== '' ? Number(finalTechId) : null,
+        }
+      })
+
+      const res = await serviciosApi.importBulk(payloadItems)
+      toast.success(res?.message || `${payloadItems.length} servicios programados importados.`)
+      showImportModal.value = false
+      router.push({ name: 'schedule-list' })
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'Error al importar actividades desde XML.')
+    } finally {
+      isImporting.value = false
+    }
+  }
+
   const submitService = async () => {
     if (isSubmitting.value) return
     if (!formData.value.sinContrato && !formData.value.contratoId) {
@@ -131,9 +238,36 @@
 <template>
   <div class="page-container-create-service">
     <!-- Header -->
-    <header class="form-header">
-      <h1>Programar Nuevo Servicio</h1>
-      <p class="subtitle">Complete los detalles para agendar la actividad de mantenimiento.</p>
+    <header class="form-header flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1>Programar Nuevo Servicio</h1>
+        <p class="subtitle">Complete los detalles para agendar la actividad de mantenimiento.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input
+          ref="xmlInputRef"
+          type="file"
+          accept=".xml,text/xml,application/xml"
+          class="hidden"
+          @change="onXmlFileSelected"
+        />
+        <button
+          type="button"
+          @click="triggerXmlUpload"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 cursor-pointer transition shadow-sm"
+        >
+          <Upload :size="15" />
+          <span>Importar .xml (MS Project)</span>
+        </button>
+        <button
+          type="button"
+          @click="onDownloadSampleXml"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2 cursor-pointer transition"
+        >
+          <Download :size="15" />
+          <span>Descargar ejemplo .xml</span>
+        </button>
+      </div>
     </header>
 
     <!-- Body card -->
@@ -310,6 +444,155 @@
           </button>
         </div>
       </form>
+    </div>
+
+    <!-- Modal de Vista Previa Importación MS Project (.xml) -->
+    <div
+      v-if="showImportModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      @click.self="showImportModal = false"
+    >
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
+          <div class="flex items-center gap-2">
+            <FileCode2 :size="20" class="text-indigo-600" />
+            <div>
+              <h3 class="text-base font-bold text-slate-900 m-0">Importar Actividades desde MS Project (.xml)</h3>
+              <p class="text-xs text-slate-500 m-0">
+                Se detectaron {{ importedTasks.length }} actividades. Revisa y ajusta antes de programar.
+              </p>
+            </div>
+          </div>
+          <button type="button" @click="showImportModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">
+            <X :size="20" />
+          </button>
+        </div>
+
+        <!-- Valores por defecto globales -->
+        <div class="px-5 py-3 bg-indigo-50/60 border-b border-indigo-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Área por defecto (si falta en XML)</label>
+            <select v-model="importDefaults.areaId" class="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+              <option :value="null">Sin área por defecto</option>
+              <option v-for="a in availableSubareas" :key="a.idSubdependencia" :value="a.idSubdependencia">
+                {{ a.nombre }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Técnico por defecto (si falta en XML)</label>
+            <select v-model="importDefaults.usuarioAsignadoId" class="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+              <option value="">Sin asignar</option>
+              <option v-for="t in availableTechnicians" :key="t.idUsuario" :value="t.idUsuario">
+                {{ t.nombre }} {{ t.apellidos }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-semibold text-slate-700">Contrato / OC / OT</label>
+              <label class="inline-flex items-center gap-1 text-slate-600 cursor-pointer">
+                <input type="checkbox" v-model="importDefaults.sinContrato" />
+                <span>Sin contrato</span>
+              </label>
+            </div>
+            <select
+              v-if="!importDefaults.sinContrato"
+              v-model="importDefaults.contratoId"
+              class="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option :value="null">Selecciona contrato...</option>
+              <option v-for="c in realContratos" :key="c.id" :value="c.id">
+                {{ c.tipo }} {{ c.numero }}
+              </option>
+            </select>
+            <span v-else class="inline-block text-[11px] text-slate-500 pt-1">Se importarán sin contrato asignado</span>
+          </div>
+        </div>
+
+        <!-- Tabla de actividades -->
+        <div class="overflow-auto flex-1 p-4">
+          <table class="w-full border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 text-left">
+                <th class="p-2 border-b">Usar</th>
+                <th class="p-2 border-b">Actividad (Asunto)</th>
+                <th class="p-2 border-b">Categoría</th>
+                <th class="p-2 border-b">Prioridad</th>
+                <th class="p-2 border-b">Inicio</th>
+                <th class="p-2 border-b">Fin</th>
+                <th class="p-2 border-b">Técnico</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="task in importedTasks" :key="task.uid" class="border-b border-slate-100 hover:bg-slate-50">
+                <td class="p-2 text-center">
+                  <input type="checkbox" v-model="task.include" />
+                </td>
+                <td class="p-2 min-w-[200px]">
+                  <input
+                    v-model="task.asunto"
+                    type="text"
+                    class="w-full border border-slate-200 rounded px-2 py-1 text-xs"
+                  />
+                  <span v-if="task.fase" class="text-[10px] text-slate-400 block mt-0.5">{{ task.fase }}</span>
+                </td>
+                <td class="p-2">
+                  <select v-model="task.categoria" class="border border-slate-200 rounded px-1.5 py-1 text-xs">
+                    <option value="preventivo">Preventivo</option>
+                    <option value="correctivo">Correctivo</option>
+                    <option value="instalacion">Instalación</option>
+                    <option value="mejora">Mejora</option>
+                    <option value="diagnostico">Diagnóstico</option>
+                  </select>
+                </td>
+                <td class="p-2">
+                  <select v-model="task.prioridad" class="border border-slate-200 rounded px-1.5 py-1 text-xs">
+                    <option value="Baja">Baja</option>
+                    <option value="Media">Media</option>
+                    <option value="Alta">Alta</option>
+                  </select>
+                </td>
+                <td class="p-2">
+                  <input v-model="task.fechaAsignacion" type="datetime-local" class="border border-slate-200 rounded px-1.5 py-1 text-xs" />
+                </td>
+                <td class="p-2">
+                  <input v-model="task.fechaVencimiento" type="datetime-local" class="border border-slate-200 rounded px-1.5 py-1 text-xs" />
+                </td>
+                <td class="p-2">
+                  <select v-model="task.usuarioAsignadoId" class="border border-slate-200 rounded px-1.5 py-1 text-xs max-w-[150px]">
+                    <option value="">(Por defecto)</option>
+                    <option v-for="t in availableTechnicians" :key="t.idUsuario" :value="t.idUsuario">
+                      {{ t.nombre }} {{ t.apellidos }}
+                    </option>
+                  </select>
+                  <span v-if="task.recursoOriginal && task.usuarioAsignadoId === ''" class="block text-[10px] text-amber-600 mt-0.5">
+                    XML: {{ task.recursoOriginal }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50">
+          <button
+            type="button"
+            @click="showImportModal = false"
+            class="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            @click="confirmImportXml"
+            :disabled="selectedImportCount === 0 || isImporting"
+            class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+          >
+            {{ isImporting ? 'Importando...' : `Importar ${selectedImportCount} actividades` }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

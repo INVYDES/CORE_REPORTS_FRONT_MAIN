@@ -8,5 +8,7 @@ export const serviciosApi = {
     const body = mapServicioForBackend(payload)
     return client.post('/servicios', body).then(r => r.data)
   },
+  importBulk: (items: any[]) =>
+    client.post('/servicios/importar', { servicios: items.map(mapServicioForBackend) }).then(r => r.data),
   update: (id: number, data: any) => client.put(`/servicios/${id}`, data).then(r => r.data),
 }

@@ -15,9 +15,19 @@
     Ticket,
     CheckCircle2,
     CalendarDays,
+    Download,
+    FileCode2,
+    X,
   } from 'lucide-vue-next'
+  import { useToast } from 'vue-toastification'
+  import {
+    buildHistoryMsProjectXml,
+    downloadXmlFile,
+    type MsProjectExportItem,
+  } from '../../utils/msProjectXml'
 
   const router = useRouter()
+  const toast = useToast()
   const authStore = useAuthStore()
   const { currentUser } = storeToRefs(authStore)
 
@@ -446,6 +456,103 @@
   const setCategory = (category: 'Reportes' | 'Servicios' | 'Tickets') => {
     activeCategory.value = category
   }
+
+  // --- Exportar a XML para MS Project con rango de fechas ---
+  const showExportXmlModal = ref(false)
+  const exportStartDate = ref('')
+  const exportEndDate = ref('')
+  const exportInclude = ref({
+    Servicios: true,
+    Tickets: true,
+    Reportes: true,
+  })
+
+  const openExportXmlModal = () => {
+    const y = currentDate.value.getFullYear()
+    const m = currentDate.value.getMonth()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const lastDay = new Date(y, m + 1, 0).getDate()
+    exportStartDate.value = `${y}-${pad(m + 1)}-01`
+    exportEndDate.value = `${y}-${pad(m + 1)}-${pad(lastDay)}`
+    showExportXmlModal.value = true
+  }
+
+  const exportableItems = computed<MsProjectExportItem[]>(() => {
+    const from = exportStartDate.value
+    const to = exportEndDate.value
+    if (!from || !to) return []
+    const inRange = (d: string) => d >= from && d <= to
+
+    const list: MsProjectExportItem[] = []
+    if (exportInclude.value.Servicios) {
+      for (const s of allServices.value) {
+        if (!inRange(s.dateStr)) continue
+        list.push({
+          folio: s.folio || `SRV-${s.id}`,
+          tipo: 'Servicio',
+          titulo: s.description,
+          estatus: s.status,
+          fechaInicio: s.dateStr,
+          fechaFin: s.dateStr,
+          responsable: s.worker,
+        })
+      }
+    }
+    if (exportInclude.value.Tickets) {
+      for (const t of allTickets.value) {
+        if (!inRange(t.dateStr)) continue
+        list.push({
+          folio: t.folio || `TKT-${t.id}`,
+          tipo: 'Ticket',
+          titulo: t.description,
+          estatus: t.status,
+          fechaInicio: t.dateStr,
+          fechaFin: t.dateStr,
+          responsable: t.worker,
+        })
+      }
+    }
+    if (exportInclude.value.Reportes) {
+      for (const r of allReports.value) {
+        if (!inRange(r.dateStr)) continue
+        list.push({
+          folio: r.folio || `REP-${r.id}`,
+          tipo: 'Reporte',
+          titulo: r.description,
+          estatus: r.status,
+          fechaInicio: r.dateStr,
+          fechaFin: r.dateStr,
+          responsable: r.worker,
+        })
+      }
+    }
+    return list.sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio))
+  })
+
+  const confirmExportXml = () => {
+    if (!exportStartDate.value || !exportEndDate.value) {
+      toast.warning('Selecciona el rango de fechas a exportar.')
+      return
+    }
+    if (exportStartDate.value > exportEndDate.value) {
+      toast.warning('La fecha de inicio no puede ser mayor a la fecha final.')
+      return
+    }
+    if (exportableItems.value.length === 0) {
+      toast.warning('No hay actividades en ese rango de fechas para exportar.')
+      return
+    }
+
+    const xml = buildHistoryMsProjectXml({
+      projectName: `Historial_coreReports_${exportStartDate.value}_a_${exportEndDate.value}`,
+      startDate: exportStartDate.value,
+      endDate: exportEndDate.value,
+      items: exportableItems.value,
+    })
+    downloadXmlFile(xml, `historial_msproject_${exportStartDate.value}_a_${exportEndDate.value}.xml`)
+    toast.success(`Exportadas ${exportableItems.value.length} actividades a XML de MS Project.`)
+    showExportXmlModal.value = false
+  }
 </script>
 
 <template>
@@ -472,6 +579,10 @@
           </option>
           <option v-if="hasArchivedInHistory" value="otros_tecnicos">Otros técnicos</option>
         </select>
+        <button class="btn-today" @click="openExportXmlModal" style="display:inline-flex;align-items:center;gap:6px;background:#eef2ff;color:#3730a3;">
+          <Download :size="16" />
+          <span>Exportar .xml (MS Project)</span>
+        </button>
         <button class="btn-today" @click="goToToday">Hoy</button>
       </div>
     </div>
@@ -612,6 +723,91 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Exportar a MS Project (.xml) por rango de fechas -->
+    <div
+      v-if="showExportXmlModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      @click.self="showExportXmlModal = false"
+    >
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
+          <div class="flex items-center gap-2">
+            <FileCode2 :size="20" class="text-indigo-600" />
+            <h3 class="text-base font-bold text-slate-900 m-0">Exportar a MS Project (.xml)</h3>
+          </div>
+          <button type="button" @click="showExportXmlModal = false" class="text-slate-400 hover:text-slate-700 cursor-pointer">
+            <X :size="20" />
+          </button>
+        </div>
+
+        <div class="p-5 flex flex-col gap-4 text-sm">
+          <p class="text-xs text-slate-600 m-0">
+            Selecciona el rango de fechas y los tipos de actividad que deseas exportar como cronograma XML compatible con Microsoft Project.
+          </p>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha inicio</label>
+              <input
+                v-model="exportStartDate"
+                type="date"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha fin</label>
+              <input
+                v-model="exportEndDate"
+                type="date"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-2">Incluir en la exportación</label>
+            <div class="flex flex-wrap gap-4 text-xs text-slate-700">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" v-model="exportInclude.Servicios" />
+                <span>Servicios Programados</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" v-model="exportInclude.Tickets" />
+                <span>Tickets</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" v-model="exportInclude.Reportes" />
+                <span>Reportes</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">
+            Actividades encontradas en el rango: <strong>{{ exportableItems.length }}</strong>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50">
+          <button
+            type="button"
+            @click="showExportXmlModal = false"
+            class="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            @click="confirmExportXml"
+            :disabled="exportableItems.length === 0"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Download :size="14" />
+            <span>Descargar .xml</span>
+          </button>
         </div>
       </div>
     </div>
