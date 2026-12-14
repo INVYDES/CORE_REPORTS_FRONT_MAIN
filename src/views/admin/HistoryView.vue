@@ -153,6 +153,33 @@
     type: 'Reporte' | 'Servicio' | 'Ticket'
     route: string
     dateStr: string // YYYY-MM-DD
+    startDateStr?: string
+    endDateStr?: string
+  }
+
+  const expandDateRange = (startStr: string, endStr: string): string[] => {
+    const isIsoDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
+    const s = isIsoDay(startStr) ? startStr : ''
+    const e = isIsoDay(endStr) ? endStr : ''
+    if (!s && !e) return []
+    if (!s) return [e]
+    if (!e || s >= e) return [s]
+
+    const [sy, sm, sd] = s.split('-').map(Number)
+    const [ey, em, ed] = e.split('-').map(Number)
+    let cur = Date.UTC(sy!, sm! - 1, sd!)
+    const end = Date.UTC(ey!, em! - 1, ed!)
+    const days: string[] = []
+    const maxDays = 366
+    while (cur <= end && days.length < maxDays) {
+      const dt = new Date(cur)
+      const y = dt.getUTCFullYear()
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0')
+      const d = String(dt.getUTCDate()).padStart(2, '0')
+      days.push(`${y}-${m}-${d}`)
+      cur += 86400000
+    }
+    return days
   }
 
   const findUserName = (idOrName: any) => {
@@ -292,50 +319,64 @@
 
   const allServices = computed<HistoryItem[]>(() => {
     const filterUid = targetUserId.value
-    return rawServices.value
-      .filter((s: any) => {
-        const dep = s.dependencia_id ?? s.idDependencia
-        if (dep !== undefined && idDep !== undefined && dep !== idDep) return false
-        if (isFilteringOtrosTecnicos.value) {
-          return isArchivedHistoryUser(s.usuario_asignado_id, s.asignado)
-        }
-        if (filterUid !== null) {
-          return Number(s.usuario_asignado_id) === filterUid
-        }
-        return true
-      })
-      .map(s => {
-        const sid = Number(s.id ?? s.idServicio)
-        const hasFinalizadoReport = rawReportes.value.some(
-          (r: any) =>
-            Number(r.servicio_id) === sid &&
-            String(r.estatus || '').toLowerCase() === 'finalizado'
-        )
-        const effectiveStatus = hasFinalizadoReport
-          ? 'Realizado'
-          : humanStatusLabel(s.estatus)
-        return {
+    const items: HistoryItem[] = []
+    for (const s of rawServices.value) {
+      const dep = s.dependencia_id ?? s.idDependencia
+      if (dep !== undefined && idDep !== undefined && dep !== idDep) continue
+      if (isFilteringOtrosTecnicos.value) {
+        if (!isArchivedHistoryUser(s.usuario_asignado_id, s.asignado)) continue
+      } else if (filterUid !== null) {
+        if (Number(s.usuario_asignado_id) !== filterUid) continue
+      }
+
+      const sid = Number(s.id ?? s.idServicio)
+      const hasFinalizadoReport = rawReportes.value.some(
+        (r: any) =>
+          Number(r.servicio_id) === sid &&
+          String(r.estatus || '').toLowerCase() === 'finalizado'
+      )
+      const effectiveStatus = hasFinalizadoReport
+        ? 'Realizado'
+        : humanStatusLabel(s.estatus)
+
+      const startRaw = s.fecha_asignacion || s.fechaAsignacion
+      const endRaw = s.fecha_vencimiento || s.fechaVencimiento
+      const startDay = startRaw ? stripUtcSuffix(String(startRaw)).slice(0, 10) : ''
+      const endDay = endRaw ? stripUtcSuffix(String(endRaw)).slice(0, 10) : ''
+      const fallbackDay = utcALocal(s.created_at).slice(0, 10)
+      const dayList =
+        startDay || endDay
+          ? expandDateRange(startDay || endDay, endDay || startDay)
+          : fallbackDay
+            ? [fallbackDay]
+            : []
+
+      const workerName =
+        (s.asignado
+          ? `${s.asignado.nombre || ''} ${s.asignado.apellidos || ''}`.trim()
+          : '') ||
+        s.asignadoA ||
+        findUserName(s.usuario_asignado_id)
+
+      const startStr = dayList[0] || ''
+      const endStr = dayList[dayList.length - 1] || startStr
+
+      for (const dStr of dayList) {
+        items.push({
           id: sid,
           folio: s.folio,
-          worker:
-            (s.asignado
-              ? `${s.asignado.nombre || ''} ${s.asignado.apellidos || ''}`.trim()
-              : '') ||
-            s.asignadoA ||
-            findUserName(s.usuario_asignado_id),
+          worker: workerName,
           description: s.asunto || s.descripcion || 'Servicio programado',
           status: effectiveStatus,
           type: 'Servicio' as const,
           route: 'service-detail',
-          dateStr: (s.fecha_vencimiento || s.fechaVencimiento || s.fecha_asignacion
-            ? stripUtcSuffix(
-                String(s.fecha_vencimiento || s.fechaVencimiento || s.fecha_asignacion)
-              )
-            : utcALocal(s.created_at)
-          ).slice(0, 10),
-        }
-      })
-      .filter(s => s.dateStr)
+          dateStr: dStr,
+          startDateStr: startStr,
+          endDateStr: endStr,
+        })
+      }
+    }
+    return items
   })
 
   const allReports = computed<HistoryItem[]>(() => {
@@ -485,15 +526,17 @@
 
     const list: MsProjectExportItem[] = []
     if (exportInclude.value.Servicios) {
+      const seenServiceIds = new Set<number>()
       for (const s of allServices.value) {
-        if (!inRange(s.dateStr)) continue
+        if (!inRange(s.dateStr) || seenServiceIds.has(s.id)) continue
+        seenServiceIds.add(s.id)
         list.push({
           folio: s.folio || `SRV-${s.id}`,
           tipo: 'Servicio',
           titulo: s.description,
           estatus: s.status,
-          fechaInicio: s.dateStr,
-          fechaFin: s.dateStr,
+          fechaInicio: s.startDateStr || s.dateStr,
+          fechaFin: s.endDateStr || s.dateStr,
           responsable: s.worker,
         })
       }
@@ -718,6 +761,12 @@
                     <span class="tag" :class="getStatusClass(item.status)">{{ item.status }}</span>
                   </div>
                   <span class="worker">{{ item.worker }}</span>
+                  <span
+                    v-if="item.startDateStr && item.endDateStr && item.startDateStr !== item.endDateStr"
+                    class="text-[11px] font-medium text-indigo-600 block mt-0.5"
+                  >
+                    Programado: {{ item.startDateStr }} al {{ item.endDateStr }}
+                  </span>
                   <span class="desc clamp-2">{{ item.description }}</span>
                 </div>
               </div>
