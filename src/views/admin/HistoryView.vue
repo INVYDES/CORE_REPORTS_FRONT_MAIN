@@ -5,12 +5,11 @@
   import { storeToRefs } from 'pinia'
   import client from '../../api/client'
   import { getAllPages } from '../../api/paginate'
-  import { unpackReportDesarrollo, stripUtcSuffix, utcALocal } from '../../utils/reportMeta'
+  import { stripUtcSuffix, utcALocal } from '../../utils/reportMeta'
   import { onMounted } from 'vue'
   import {
     ChevronLeft,
     ChevronRight,
-    FileText,
     CalendarClock,
     Ticket,
     CheckCircle2,
@@ -61,7 +60,7 @@
 
   // State for selection
   const selectedDate = ref<Date>(today)
-  const activeCategory = ref<'Reportes' | 'Servicios' | 'Tickets'>('Reportes')
+  const activeCategory = ref<'Cerradas' | 'Servicios' | 'Tickets'>('Cerradas')
 
   // Month navigation
   const prevMonth = () => {
@@ -150,7 +149,8 @@
     worker: string
     description: string
     status: string
-    type: 'Reporte' | 'Servicio' | 'Ticket'
+    type: 'Servicio' | 'Ticket'
+    isClosed: boolean
     route: string
     dateStr: string // YYYY-MM-DD
     startDateStr?: string
@@ -287,14 +287,27 @@
       })
       .map(t => {
         const tid = Number(t.id ?? t.idTicket)
-        const hasFinalizadoReport = rawReportes.value.some(
+        const finalReport = rawReportes.value.find(
           (r: any) =>
             Number(r.ticket_id) === tid &&
             String(r.estatus || '').toLowerCase() === 'finalizado'
         )
+        const hasFinalizadoReport = !!finalReport
+        const rawEst = String(t.estatus || '').toLowerCase()
+        const isClosed =
+          hasFinalizadoReport || ['resuelto', 'cerrado', 'finalizado'].includes(rawEst)
         const effectiveStatus = hasFinalizadoReport
           ? 'Resuelto'
           : humanStatusLabel(t.estatus)
+        const closedDateRaw =
+          t.fecha_cierre ||
+          finalReport?.fecha_inicio ||
+          finalReport?.fechaElaboracion ||
+          t.fecha_atencion ||
+          t.fecha_solicitud ||
+          t.fechaSolicitud
+        const openDateRaw = t.fecha_solicitud || t.fechaSolicitud
+        const chosenRaw = isClosed ? closedDateRaw : openDateRaw
         return {
           id: tid,
           folio: t.folio,
@@ -307,9 +320,10 @@
           description: t.asunto || t.descripcion || 'Sin asunto',
           status: effectiveStatus,
           type: 'Ticket' as const,
+          isClosed,
           route: 'ticket-detail',
-          dateStr: (t.fecha_solicitud || t.fechaSolicitud
-            ? stripUtcSuffix(String(t.fecha_solicitud || t.fechaSolicitud))
+          dateStr: (chosenRaw
+            ? stripUtcSuffix(String(chosenRaw))
             : utcALocal(t.created_at)
           ).slice(0, 10),
         }
@@ -335,6 +349,9 @@
           Number(r.servicio_id) === sid &&
           String(r.estatus || '').toLowerCase() === 'finalizado'
       )
+      const rawEst = String(s.estatus || '').toLowerCase()
+      const isClosed =
+        hasFinalizadoReport || ['realizado', 'finalizado', 'completado', 'cerrado'].includes(rawEst)
       const effectiveStatus = hasFinalizadoReport
         ? 'Realizado'
         : humanStatusLabel(s.estatus)
@@ -369,6 +386,7 @@
           description: s.asunto || s.descripcion || 'Servicio programado',
           status: effectiveStatus,
           type: 'Servicio' as const,
+          isClosed,
           route: 'service-detail',
           dateStr: dStr,
           startDateStr: startStr,
@@ -379,65 +397,40 @@
     return items
   })
 
-  const allReports = computed<HistoryItem[]>(() => {
-    const filterUid = targetUserId.value
-    return rawReportes.value
-      .filter((r: any) => {
-        const dep = r.dependencia_id ?? r.idDependencia
-        if (dep !== undefined && idDep !== undefined && dep !== idDep) return false
-        if (isFilteringOtrosTecnicos.value) {
-          return isArchivedHistoryUser(r.creado_por ?? r.creadoPor, r.creador)
-        }
-        if (filterUid !== null) {
-          return Number(r.creado_por ?? r.creadoPor) === filterUid
-        }
-        return true
-      })
-      .map(r => {
-        const creadorObj = r.creador || r.responsable || r.ejecutores?.[0]?.usuario || null
-        const creadorFromApi = creadorObj
-          ? `${creadorObj.nombre || ''} ${creadorObj.apellidos || ''}`.trim()
-          : ''
-        const creator = rawUsers.value.find(
-          (u: any) => Number(u.id ?? u.idUsuario) === Number(r.creado_por ?? r.creadoPor)
-        )
-        const workerName =
-          creadorFromApi ||
-          (creator ? `${creator.nombre} ${creator.apellidos || ''}`.trim() : 'Técnico archivado')
-        const rawDate =
-          r.fecha_inicio || r.fechaElaboracion
-            ? stripUtcSuffix(String(r.fecha_inicio || r.fechaElaboracion))
-            : utcALocal(r.created_at)
-        const unpacked = unpackReportDesarrollo(
-          r.desarrollo || r.desarrolloActividades || r.fallaReportada || ''
-        )
-        return {
-          id: r.id ?? r.idReporte,
-          folio: r.folio,
-          worker: workerName,
-          description: String(unpacked.text || r.fallaReportada || 'Sin descripción'),
-          status: humanStatusLabel(r.estatus || r.estatusReporte || 'parcial'),
-          type: 'Reporte' as const,
-          route: 'report-detail',
-          dateStr: rawDate.replace(' ', 'T').slice(0, 10),
-        }
-      })
-      .filter(r => r.dateStr)
-  })
+  const openServices = computed(() => allServices.value.filter(s => !s.isClosed))
+  const openTickets = computed(() => allTickets.value.filter(t => !t.isClosed))
+  const closedActivities = computed(() => [
+    ...allServices.value.filter(s => s.isClosed),
+    ...allTickets.value.filter(t => t.isClosed),
+  ])
 
-  const allItems = computed(() => [...allTickets.value, ...allServices.value, ...allReports.value])
+  const allItems = computed(() => [...allTickets.value, ...allServices.value])
 
   // Build a map for fast lookup by YYYY-MM-DD
   const itemsByDate = computed(() => {
-    const map = new Map<string, { reports: number; services: number; tickets: number }>()
+    const map = new Map<
+      string,
+      { closed: number; closedServices: number; closedTickets: number; services: number; tickets: number }
+    >()
     allItems.value.forEach(item => {
       if (!map.has(item.dateStr)) {
-        map.set(item.dateStr, { reports: 0, services: 0, tickets: 0 })
+        map.set(item.dateStr, {
+          closed: 0,
+          closedServices: 0,
+          closedTickets: 0,
+          services: 0,
+          tickets: 0,
+        })
       }
       const counts = map.get(item.dateStr)!
-      if (item.type === 'Reporte') counts.reports++
-      if (item.type === 'Servicio') counts.services++
-      if (item.type === 'Ticket') counts.tickets++
+      if (item.isClosed) {
+        counts.closed++
+        if (item.type === 'Servicio') counts.closedServices++
+        if (item.type === 'Ticket') counts.closedTickets++
+      } else {
+        if (item.type === 'Servicio') counts.services++
+        if (item.type === 'Ticket') counts.tickets++
+      }
     })
     return map
   })
@@ -448,11 +441,21 @@
     const day = String(date.getDate()).padStart(2, '0')
     const key = `${year}-${month}-${day}`
 
-    return itemsByDate.value.get(key) || { reports: 0, services: 0, tickets: 0 }
+    return (
+      itemsByDate.value.get(key) || {
+        closed: 0,
+        closedServices: 0,
+        closedTickets: 0,
+        services: 0,
+        tickets: 0,
+      }
+    )
   }
 
   const selectedDateCounts = computed(() => {
-    if (!selectedDate.value) return { reports: 0, services: 0, tickets: 0 }
+    if (!selectedDate.value) {
+      return { closed: 0, closedServices: 0, closedTickets: 0, services: 0, tickets: 0 }
+    }
     return getCountsForDate(selectedDate.value)
   })
 
@@ -470,15 +473,13 @@
     const day = String(date.getDate()).padStart(2, '0')
     const key = `${year}-${month}-${day}`
 
-    let list: HistoryItem[] = []
-    if (activeCategory.value === 'Reportes') {
-      list = allReports.value.filter(i => i.dateStr === key)
-    } else if (activeCategory.value === 'Servicios') {
-      list = allServices.value.filter(i => i.dateStr === key)
-    } else if (activeCategory.value === 'Tickets') {
-      list = allTickets.value.filter(i => i.dateStr === key)
+    if (activeCategory.value === 'Cerradas') {
+      return closedActivities.value.filter(i => i.dateStr === key)
     }
-    return list
+    if (activeCategory.value === 'Servicios') {
+      return openServices.value.filter(i => i.dateStr === key)
+    }
+    return openTickets.value.filter(i => i.dateStr === key)
   })
 
   const navigateTo = (routeName: string, id: number) => {
@@ -494,9 +495,15 @@
     return 'bg-emerald-100 text-emerald-700'
   }
 
-  const setCategory = (category: 'Reportes' | 'Servicios' | 'Tickets') => {
+  const setCategory = (category: 'Cerradas' | 'Servicios' | 'Tickets') => {
     activeCategory.value = category
   }
+
+  const activeCategoryTitle = computed(() => {
+    if (activeCategory.value === 'Cerradas') return 'Actividades Cerradas'
+    if (activeCategory.value === 'Servicios') return 'Serv. Programados'
+    return 'Tickets'
+  })
 
   // --- Exportar a XML para MS Project con rango de fechas ---
   const showExportXmlModal = ref(false)
@@ -556,16 +563,21 @@
       }
     }
     if (exportInclude.value.Reportes) {
-      for (const r of allReports.value) {
-        if (!inRange(r.dateStr)) continue
+      for (const r of rawReportes.value) {
+        const rawDate =
+          r.fecha_inicio || r.fechaElaboracion
+            ? stripUtcSuffix(String(r.fecha_inicio || r.fechaElaboracion))
+            : utcALocal(r.created_at)
+        const dStr = rawDate.replace(' ', 'T').slice(0, 10)
+        if (!dStr || !inRange(dStr)) continue
         list.push({
           folio: r.folio || `REP-${r.id}`,
           tipo: 'Reporte',
-          titulo: r.description,
-          estatus: r.status,
-          fechaInicio: r.dateStr,
-          fechaFin: r.dateStr,
-          responsable: r.worker,
+          titulo: String(r.fallaReportada || r.desarrollo || 'Reporte'),
+          estatus: humanStatusLabel(r.estatus || 'parcial'),
+          fechaInicio: dStr,
+          fechaFin: dStr,
+          responsable: r.creador ? `${r.creador.nombre || ''} ${r.creador.apellidos || ''}`.trim() : '',
         })
       }
     }
@@ -669,15 +681,35 @@
 
             <!-- Indicators -->
             <div class="indicators">
-              <div class="indicator rep" v-if="getCountsForDate(day.date).reports > 0">
-                <FileText :size="10" />
-                <span>{{ getCountsForDate(day.date).reports }}</span>
+              <div
+                class="indicator svc-closed"
+                v-if="getCountsForDate(day.date).closedServices > 0"
+                title="Servicios cerrados / realizados"
+              >
+                <CalendarClock :size="10" />
+                <span>{{ getCountsForDate(day.date).closedServices }}</span>
               </div>
-              <div class="indicator svc" v-if="getCountsForDate(day.date).services > 0">
+              <div
+                class="indicator tkt-closed"
+                v-if="getCountsForDate(day.date).closedTickets > 0"
+                title="Tickets cerrados / resueltos"
+              >
+                <Ticket :size="10" />
+                <span>{{ getCountsForDate(day.date).closedTickets }}</span>
+              </div>
+              <div
+                class="indicator svc"
+                v-if="getCountsForDate(day.date).services > 0"
+                title="Servicios programados o en proceso"
+              >
                 <CalendarClock :size="10" />
                 <span>{{ getCountsForDate(day.date).services }}</span>
               </div>
-              <div class="indicator tkt" v-if="getCountsForDate(day.date).tickets > 0">
+              <div
+                class="indicator tkt"
+                v-if="getCountsForDate(day.date).tickets > 0"
+                title="Tickets abiertos o en proceso"
+              >
                 <Ticket :size="10" />
                 <span>{{ getCountsForDate(day.date).tickets }}</span>
               </div>
@@ -698,13 +730,13 @@
           <div class="summary-body">
             <button
               class="summary-btn"
-              :class="{ active: activeCategory === 'Reportes' }"
-              @click="setCategory('Reportes')"
+              :class="{ active: activeCategory === 'Cerradas' }"
+              @click="setCategory('Cerradas')"
             >
-              <div class="btn-icon rep-icon"><FileText :size="18" /></div>
+              <div class="btn-icon rep-icon"><CheckCircle2 :size="18" /></div>
               <div class="btn-text">
-                <span class="btn-label">Reportes</span>
-                <span class="btn-count">{{ selectedDateCounts.reports }}</span>
+                <span class="btn-label">Actividades Cerradas</span>
+                <span class="btn-count">{{ selectedDateCounts.closed }}</span>
               </div>
             </button>
 
@@ -736,28 +768,29 @@
 
         <!-- LOWER CARD: List -->
         <div class="list-card">
-          <div class="list-header" :class="`border-${activeCategory.toLowerCase()}`">
-            <h3>Detalle de {{ activeCategory }}</h3>
+          <div class="list-header" :class="activeCategory === 'Cerradas' ? 'border-reportes' : `border-${activeCategory.toLowerCase()}`">
+            <h3>Detalle de {{ activeCategoryTitle }}</h3>
             <span class="badge">{{ filteredList.length }}</span>
           </div>
 
           <div class="list-body">
             <div v-if="filteredList.length === 0" class="empty-state">
               <CheckCircle2 :size="32" class="text-slate-300 mb-2" />
-              <p>No hay {{ activeCategory.toLowerCase() }} en esta fecha.</p>
+              <p>No hay {{ activeCategoryTitle.toLowerCase() }} en esta fecha.</p>
             </div>
             <div v-else class="list-container">
               <div
                 v-for="item in filteredList"
-                :key="item.id"
+                :key="`${item.type}-${item.id}`"
                 class="list-item"
                 @click="navigateTo(item.route, item.id)"
               >
                 <div class="item-main">
                   <div class="flex justify-between items-start">
-                    <span class="folio" :class="`text-${activeCategory.toLowerCase()}`">{{
-                      item.folio
-                    }}</span>
+                    <span
+                      class="folio"
+                      :class="item.type === 'Servicio' ? 'text-servicios' : 'text-tickets'"
+                    >{{ item.folio }}</span>
                     <span class="tag" :class="getStatusClass(item.status)">{{ item.status }}</span>
                   </div>
                   <span class="worker">{{ item.worker }}</span>
@@ -1044,6 +1077,16 @@
   .indicator.rep {
     background: #d1fae5;
     color: #059669;
+  }
+  .indicator.svc-closed {
+    background: #d1fae5;
+    border: 1.5px solid #2563eb;
+    color: #2563eb;
+  }
+  .indicator.tkt-closed {
+    background: #d1fae5;
+    border: 1.5px solid #ea580c;
+    color: #ea580c;
   }
   .indicator.svc {
     background: #dbeafe;
