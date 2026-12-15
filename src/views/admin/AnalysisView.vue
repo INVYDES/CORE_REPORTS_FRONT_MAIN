@@ -287,43 +287,78 @@
           <Clock class="w-5 h-5 text-gray-400" />
           Tiempos Operativos (Promedios)
         </h3>
-        <div class="flex flex-col sm:flex-row justify-between items-center gap-4 w-full flex-grow">
-          <div class="flex flex-col items-center w-full px-2">
-            <h4 class="text-xs font-medium text-gray-500 mb-1 text-center">T. Atención</h4>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full flex-grow items-center">
+          <div class="flex flex-col items-center w-full px-1.5 relative group cursor-help">
+            <h4
+              class="text-xs font-medium text-gray-500 mb-1 text-center border-b border-dashed border-gray-400 whitespace-nowrap"
+            >
+              Respuesta Inicial
+            </h4>
             <p class="text-xl font-bold text-gray-900">
               {{ attentionTimeAvg.toFixed(1) }}
               <span class="text-xs font-normal text-gray-500">hrs</span>
             </p>
+            <div
+              class="absolute bottom-full mb-2 hidden w-60 rounded bg-gray-800 p-2 text-xs text-white shadow-lg group-hover:block z-50 text-center font-normal"
+            >
+              Promedio desde que se levanta el ticket hasta que inicia el primer reporte de atención.
+            </div>
           </div>
-          <div class="hidden sm:block text-gray-300">
-            <ArrowRight class="w-5 h-5" />
-          </div>
-          <div class="flex flex-col items-center w-full px-2 sm:border-l sm:border-gray-100">
-            <h4 class="text-xs font-medium text-gray-500 mb-1 text-center">T. Diagnóstico</h4>
+
+          <div
+            class="flex flex-col items-center w-full px-1.5 sm:border-l sm:border-gray-100 relative group cursor-help"
+          >
+            <h4
+              class="text-xs font-medium text-gray-500 mb-1 text-center border-b border-dashed border-gray-400 whitespace-nowrap"
+            >
+              T. Diagnóstico
+            </h4>
             <p class="text-xl font-bold text-gray-900">
               {{ diagnosisTimeAvg.toFixed(1) }}
               <span class="text-xs font-normal text-gray-500">hrs</span>
             </p>
+            <div
+              class="absolute bottom-full mb-2 hidden w-60 rounded bg-gray-800 p-2 text-xs text-white shadow-lg group-hover:block z-50 text-center font-normal"
+            >
+              Duración promedio (inicio a fin) de los reportes con categoría Diagnóstico.
+            </div>
           </div>
-          <div class="hidden sm:block text-gray-300">
-            <ArrowRight class="w-5 h-5" />
-          </div>
+
           <div
-            class="flex flex-col items-center w-full px-2 sm:border-l sm:border-gray-100 relative group cursor-help"
+            class="flex flex-col items-center w-full px-1.5 sm:border-l sm:border-gray-100 relative group cursor-help"
           >
             <h4
-              class="text-xs font-medium text-gray-500 mb-1 text-center border-b border-dashed border-gray-400"
+              class="text-xs font-medium text-gray-500 mb-1 text-center border-b border-dashed border-gray-400 whitespace-nowrap"
             >
-              T. Utilización
+              T. Arrastre
             </h4>
             <p class="text-xl font-bold text-gray-900">
-              {{ techUtilizationAvg.toFixed(1) }}
+              {{ dragTimeAvg.toFixed(1) }}
               <span class="text-xs font-normal text-gray-500">hrs</span>
             </p>
             <div
               class="absolute bottom-full mb-2 hidden w-64 rounded bg-gray-800 p-2 text-xs text-white shadow-lg group-hover:block z-50 text-center font-normal"
             >
-              Cálculo: Tiempo total de traslado (ida y vuelta) + llegada + inicio + fin
+              Tiempo promedio en traslados de ida (salida base → llegada a sitio) y vuelta (fin actividad → regreso a base).
+            </div>
+          </div>
+
+          <div
+            class="flex flex-col items-center w-full px-1.5 sm:border-l sm:border-gray-100 relative group cursor-help"
+          >
+            <h4
+              class="text-xs font-medium text-gray-500 mb-1 text-center border-b border-dashed border-gray-400 whitespace-nowrap"
+            >
+              Tiempo Útil
+            </h4>
+            <p class="text-xl font-bold text-gray-900">
+              {{ usefulTimeAvg.toFixed(1) }}
+              <span class="text-xs font-normal text-gray-500">hrs</span>
+            </p>
+            <div
+              class="absolute bottom-full mb-2 right-0 sm:right-auto hidden w-64 rounded bg-gray-800 p-2 text-xs text-white shadow-lg group-hover:block z-50 text-center font-normal"
+            >
+              Tiempo promedio efectivo en sitio desde la llegada (o inicio) hasta concluir la actividad antes del traslado de vuelta.
             </div>
           </div>
         </div>
@@ -656,6 +691,29 @@
       </div>
     </section>
 
+    <!-- Gráfica lineal diaria de los 4 tiempos operativos (antes del bloque de IA) -->
+    <section class="mb-6">
+      <div class="chart-card bg-white rounded-xl border border-gray-100 shadow-sm p-5">
+        <div class="mb-4">
+          <h3 class="text-base font-semibold text-gray-900">
+            Comportamiento Diario de Tiempos Operativos (Promedio por día)
+          </h3>
+          <p class="text-xs text-gray-500">
+            Evolución diaria en horas de Respuesta Inicial, T. Diagnóstico, T. Arrastre (traslados) y Tiempo Útil en sitio
+          </p>
+        </div>
+        <div class="chart-container w-full">
+          <apexchart
+            :key="'daily-times-' + timeFilter + '-' + selectedTechnician"
+            type="line"
+            height="320"
+            :options="dailyTimesChartOptions"
+            :series="dailyTimesChartSeries"
+          />
+        </div>
+      </div>
+    </section>
+
     <!-- Módulo opcional de Inteligencia Operativa IA (solo visible si ia_activa = 1) -->
     <IaAdminMetricsSection :selected-technician="selectedTechnician" />
   </div>
@@ -663,7 +721,7 @@
 
 <script setup lang="ts">
   import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
-  import { Clock, ArrowRight, BarChart2, Activity } from 'lucide-vue-next'
+  import { Clock, BarChart2, Activity } from 'lucide-vue-next'
   import { useAuthStore } from '../../stores/authStore'
   import client from '../../api/client'
   import { getAllPages } from '../../api/paginate'
@@ -1253,25 +1311,61 @@
 
   // Phase 7 KPI Calculations
 
-  // 1. Tiempo Promedio de Utilización de Técnico (horaSalidaBase until horaRegresoABase)
-  const techUtilizationAvg = computed(() => {
+  const calcReportDragHours = (r: any): number | null => {
+    let totalMs = 0
+    const salida = r.horaSalidaBase ? toTs(r.horaSalidaBase) : 0
+    const llegada = r.horaLlegadaSitio ? toTs(r.horaLlegadaSitio) : 0
+    const fin = r.fechaHoraFin ? toTs(r.fechaHoraFin) : 0
+    const regreso = r.horaRegresoABase ? toTs(r.horaRegresoABase) : 0
+    if (salida && llegada && llegada > salida) totalMs += llegada - salida
+    if (fin && regreso && regreso > fin) totalMs += regreso - fin
+    return totalMs > 0 ? totalMs / 3_600_000 : null
+  }
+
+  const calcReportUsefulHours = (r: any): number | null => {
+    const start = r.horaLlegadaSitio
+      ? toTs(r.horaLlegadaSitio)
+      : r.fechaHoraInicio
+        ? toTs(r.fechaHoraInicio)
+        : 0
+    const end = r.fechaHoraFin ? toTs(r.fechaHoraFin) : 0
+    if (start && end && end > start) {
+      return (end - start) / 3_600_000
+    }
+    return null
+  }
+
+  // 1. Tiempo Promedio de Arrastre (traslados ida y vuelta)
+  const dragTimeAvg = computed(() => {
     let totalHrs = 0
     let count = 0
     myReports.value.forEach(r => {
       if (isDiscardedStatus(r.estatusReporte)) return
-      if (r.horaSalidaBase && r.horaRegresoABase) {
-        const start = toTs(r.horaSalidaBase)
-        const end = toTs(r.horaRegresoABase)
-        if (start && end && end > start) {
-          totalHrs += (end - start) / 3_600_000
-          count++
-        }
+      const hrs = calcReportDragHours(r)
+      if (hrs !== null) {
+        totalHrs += hrs
+        count++
       }
     })
     return count > 0 ? totalHrs / count : 0
   })
 
-  // 2. Tiempo Promedio de Diagnóstico de Falla
+  // 2. Tiempo Útil Promedio en sitio (llegada/inicio -> fin actividad antes del regreso)
+  const usefulTimeAvg = computed(() => {
+    let totalHrs = 0
+    let count = 0
+    myReports.value.forEach(r => {
+      if (isDiscardedStatus(r.estatusReporte)) return
+      const hrs = calcReportUsefulHours(r)
+      if (hrs !== null) {
+        totalHrs += hrs
+        count++
+      }
+    })
+    return count > 0 ? totalHrs / count : 0
+  })
+
+  // 3. Tiempo Promedio de Diagnóstico de Falla
   const diagnosisTimeAvg = computed(() => {
     let totalHrs = 0
     let count = 0
@@ -1288,6 +1382,126 @@
     })
     return count > 0 ? totalHrs / count : 0
   })
+
+  // Gráfica lineal diaria de los 4 tiempos operativos
+  const dailyTimesData = computed(() => {
+    const dayMap = new Map<
+      string,
+      { att: number[]; diag: number[]; drag: number[]; useful: number[] }
+    >()
+
+    const ensureDay = (d: string) => {
+      if (!dayMap.has(d)) dayMap.set(d, { att: [], diag: [], drag: [], useful: [] })
+      return dayMap.get(d)!
+    }
+
+    // Sembrar días del periodo activo para tener escala diaria continua
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const fmt = (dt: Date) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
+    if (timeFilter.value === 'Hoy') {
+      ensureDay(fmt(now))
+    } else if (timeFilter.value === 'Esta semana') {
+      const start = new Date(now)
+      start.setDate(now.getDate() - 6)
+      for (let d = new Date(start); d <= now; d.setDate(d.getDate() + 1)) {
+        ensureDay(fmt(d))
+      }
+    } else if (timeFilter.value === 'Este mes') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1)
+      for (let d = new Date(start); d <= now; d.setDate(d.getDate() + 1)) {
+        ensureDay(fmt(d))
+      }
+    } else {
+      const start = new Date(now)
+      start.setDate(now.getDate() - 29)
+      for (let d = new Date(start); d <= now; d.setDate(d.getDate() + 1)) {
+        ensureDay(fmt(d))
+      }
+    }
+
+    // Respuesta inicial por día de inicio del primer reporte del ticket
+    myTickets.value.forEach((ticket: any) => {
+      const sol = toTs(ticket.fechaSolicitud)
+      const history = (reportsByOrigin.value.get(`Ticket-${ticket.id}`) ?? []).filter(
+        r => !isDiscardedStatus(r.estatusReporte)
+      )
+      if (!history.length) return
+      const firstRaw = history[0].fechaHoraInicio || history[0].fechaElaboracion
+      const firstStart = toTs(firstRaw)
+      if (sol && firstStart && firstStart >= sol) {
+        const dayKey = String(firstRaw || '').slice(0, 10)
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+          ensureDay(dayKey).att.push((firstStart - sol) / 3_600_000)
+        }
+      }
+    })
+
+    // T. Diagnóstico, T. Arrastre y Tiempo Útil por día del reporte
+    myReports.value.forEach(r => {
+      if (isDiscardedStatus(r.estatusReporte)) return
+      const dayKey = String(r.fechaHoraInicio || r.fechaElaboracion || '').slice(0, 10)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return
+      const bucket = ensureDay(dayKey)
+
+      if (r.categoria === 'Diagnóstico' && r.fechaHoraInicio && r.fechaHoraFin) {
+        const s = toTs(r.fechaHoraInicio)
+        const e = toTs(r.fechaHoraFin)
+        if (s && e && e > s) bucket.diag.push((e - s) / 3_600_000)
+      }
+      const drag = calcReportDragHours(r)
+      if (drag !== null) bucket.drag.push(drag)
+      const useful = calcReportUsefulHours(r)
+      if (useful !== null) bucket.useful.push(useful)
+    })
+
+    const sortedDays = Array.from(dayMap.keys()).sort()
+    const avg = (arr: number[]) =>
+      arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)) : 0
+
+    return {
+      labels: sortedDays.map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`),
+      respuesta: sortedDays.map(d => avg(dayMap.get(d)!.att)),
+      diagnostico: sortedDays.map(d => avg(dayMap.get(d)!.diag)),
+      arrastre: sortedDays.map(d => avg(dayMap.get(d)!.drag)),
+      util: sortedDays.map(d => avg(dayMap.get(d)!.useful)),
+    }
+  })
+
+  const dailyTimesChartSeries = computed(() => [
+    { name: 'Respuesta Inicial', data: dailyTimesData.value.respuesta },
+    { name: 'T. Diagnóstico', data: dailyTimesData.value.diagnostico },
+    { name: 'T. Arrastre (Traslados)', data: dailyTimesData.value.arrastre },
+    { name: 'Tiempo Útil', data: dailyTimesData.value.util },
+  ])
+
+  const dailyTimesChartOptions = computed(() => ({
+    chart: { type: 'line', toolbar: { show: false }, zoom: { enabled: false } },
+    colors: ['#3B82F6', '#8B5CF6', '#F59E0B', '#10B981'],
+    dataLabels: { enabled: false },
+    stroke: { curve: 'smooth', width: 2.5 },
+    markers: { size: 3, hover: { size: 5 } },
+    xaxis: {
+      categories: dailyTimesData.value.labels,
+      type: 'category' as const,
+      tickAmount: windowWidth.value < 640 ? 8 : 15,
+      labels: {
+        rotate: -45,
+        hideOverlappingLabels: true,
+        style: { fontSize: '11px', fontFamily: 'Inter, sans-serif' },
+      },
+    },
+    yaxis: {
+      title: { text: 'Horas (hrs)' },
+      min: 0,
+      labels: { formatter: (v: number) => `${Number(v).toFixed(1)}` },
+    },
+    tooltip: {
+      y: { formatter: (v: number) => `${Number(v).toFixed(1)} hrs` },
+    },
+    legend: { position: 'top' as const },
+    grid: { borderColor: '#f1f5f9' },
+  }))
 
   // 4. % de Retrabajos (solo bandera explícita o reporte posterior a un cierre del mismo origen)
   const percentRework = computed(() => calcReworkPercent(myReports.value, reportsByOrigin.value))
