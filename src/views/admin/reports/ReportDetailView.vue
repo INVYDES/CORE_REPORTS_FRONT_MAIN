@@ -27,6 +27,7 @@
 
   // Import Data
   import client from '../../../api/client'
+  import { contratosApi } from '../../../api/contratos'
   import { getAllPages } from '../../../api/paginate'
   import { downloadBlob } from '../../../utils/download'
   import {
@@ -219,7 +220,12 @@
       ticketId: raw.ticket_id ?? null,
       servicioId: raw.servicio_id ?? null,
       reporteOrigenId: raw.reporte_origen_id ?? null,
+      contratoId: raw.contrato_id ?? raw.ticket?.contrato_id ?? raw.servicio?.contrato_id ?? null,
+      partidaNumero: raw.partida_numero ?? raw.ticket?.partida_numero ?? raw.servicio?.partida_numero ?? null,
+      contrato: raw.contrato ?? null,
     }
+    selectedContratoId.value = report.value.contratoId ?? ''
+    selectedPartidaNumero.value = report.value.partidaNumero ?? 1
     trazabilidad.value = {
       reportes: Array.isArray(raw.reportes_relacionados) ? raw.reportes_relacionados : [],
       cerrada: Boolean(raw.incidencia_cerrada),
@@ -301,9 +307,51 @@
       report.value = null
     }
   }
-  onMounted(() => {
+  const isAdmin = computed(() =>
+    [1, 2, 4].includes(Number((currentUser.value as any)?.rol))
+  )
+  const contratosList = ref<any[]>([])
+  const selectedContratoId = ref<number | string>('')
+  const selectedPartidaNumero = ref<number>(1)
+  const savingContrato = ref(false)
+  const availablePartidas = computed(() => {
+    const c = contratosList.value.find(x => Number(x.id) === Number(selectedContratoId.value))
+    const n = Math.max(1, Number(c?.cantidad_partidas || 1))
+    return Array.from({ length: n }, (_, i) => i + 1)
+  })
+
+  const assignContrato = async () => {
+    if (!report.value || savingContrato.value) return
+    savingContrato.value = true
+    try {
+      const contratoId = selectedContratoId.value === '' ? null : Number(selectedContratoId.value)
+      const partidaNumero = contratoId ? Number(selectedPartidaNumero.value || 1) : null
+      const { data } = await client.patch(`/reportes/${report.value.id}/contrato`, {
+        contrato_id: contratoId,
+        partida_numero: partidaNumero,
+      })
+      const updated = data?.data || data
+      report.value.contratoId = updated?.contrato_id ?? contratoId
+      report.value.partidaNumero = updated?.partida_numero ?? partidaNumero
+      report.value.contrato = updated?.contrato ?? null
+      toast.success(contratoId ? 'Contrato / OC / OT asignado al reporte.' : 'Relación de contrato removida.')
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || 'No se pudo asignar el Contrato / OC / OT.')
+    } finally {
+      savingContrato.value = false
+    }
+  }
+
+  onMounted(async () => {
     loadReport()
     loadEmpresa()
+    if (isAdmin.value) {
+      try {
+        const cRes = await contratosApi.list({ per_page: 100 })
+        const cList = cRes.data || cRes
+        contratosList.value = Array.isArray(cList) ? cList : []
+      } catch {}
+    }
   })
 
   const getUserName = (id: number | null) => {
@@ -1709,6 +1757,55 @@
                     ><strong>Tiempo de arrastre:</strong> <br />{{ dragHours }}</span
                   >
                 </div>
+              </div>
+            </div>
+
+            <!-- Asignar / Editar Contrato, OC u OT (solo Admin, disponible siempre incluso cerrado) -->
+            <div v-if="isAdmin" class="card info-card mt-4" data-html2canvas-ignore="true">
+              <div class="info-section">
+                <h3>
+                  {{
+                    report.contratoId
+                      ? 'Contrato / OC / OT y Partida'
+                      : 'Relacionar a Contrato / OC / OT'
+                  }}
+                </h3>
+                <div
+                  v-if="report.contrato"
+                  style="font-size: 0.8rem; color: #334155; margin-bottom: 0.6rem;"
+                >
+                  <strong>{{ String(report.contrato.tipo || 'contrato').toUpperCase() }}:</strong>
+                  {{ report.contrato.numero }} — Partida {{ report.partidaNumero || 1 }}
+                </div>
+                <select
+                  v-model="selectedContratoId"
+                  class="form-control"
+                  style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.85rem; background: #fff;"
+                  @change="selectedPartidaNumero = 1"
+                >
+                  <option value="">Sin Contrato/OC/OT</option>
+                  <option v-for="c in contratosList" :key="c.id" :value="c.id">
+                    {{ String(c.tipo || 'contrato').toUpperCase() }}: {{ c.numero
+                    }}{{ c.area?.nombre ? ` (${c.area.nombre})` : '' }}
+                  </option>
+                </select>
+                <select
+                  v-if="selectedContratoId !== ''"
+                  v-model="selectedPartidaNumero"
+                  class="form-control"
+                  style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.85rem; background: #fff; margin-top: 0.5rem;"
+                >
+                  <option v-for="p in availablePartidas" :key="p" :value="p">Partida {{ p }}</option>
+                </select>
+                <button
+                  type="button"
+                  class="btn-primary"
+                  style="width: 100%; margin-top: 0.65rem; padding: 8px 12px; font-size: 0.85rem; justify-content: center;"
+                  :disabled="savingContrato"
+                  @click="assignContrato"
+                >
+                  {{ savingContrato ? 'Guardando...' : 'Guardar Relación' }}
+                </button>
               </div>
             </div>
           </div>
