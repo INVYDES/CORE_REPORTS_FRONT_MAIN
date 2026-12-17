@@ -153,101 +153,105 @@ const router = createRouter({
           path: 'licencia',
           name: 'licencia',
           component: () => import('../views/admin/licencias/RenewLicenseView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {
           path: 'history',
           name: 'history',
           component: () => import('../views/admin/HistoryView.vue'),
-          meta: { allowedRoles: [1, 2, 3, 5] },
+          meta: { allowedRoles: [1, 2, 3, 5, 6] },
         },
 
         {
           path: 'company-profile',
           name: 'company-profile',
           component: () => import('../views/admin/CompanyProfileView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {
           path: 'reports/new',
           name: 'reports-new',
           component: () => import('../views/admin/reports/ReportCreateView.vue'),
-          meta: { allowedRoles: [3, 5] },
+          meta: { allowedRoles: [2, 3, 5, 6] },
         },
 
         {
           path: 'reports/list',
           name: 'reports',
           component: () => import('../views/admin/reports/ReportListView.vue'),
-          meta: { allowedRoles: [1, 2, 3, 5] },
+          meta: { allowedRoles: [1, 2, 3, 5, 6] },
         },
 
         {
           path: 'reports/:id',
           name: 'report-detail',
           component: () => import('../views/admin/reports/ReportDetailView.vue'),
-          meta: { allowedRoles: [1, 2, 3, 5] },
+          meta: { allowedRoles: [1, 2, 3, 5, 6] },
         },
 
         {
           path: 'tickets',
           name: 'tickets',
           component: () => import('../views/admin/tickets/TicketListView.vue'),
+          meta: { allowedRoles: [1, 2, 3, 5] },
         },
 
         {
           path: 'tickets/:id',
           name: 'ticket-detail',
           component: () => import('../views/admin/tickets/TicketDetailedView.vue'),
+          meta: { allowedRoles: [1, 2, 3, 5] },
         },
 
         {
           path: 'schedule/manager',
           name: 'schedule-manager',
           component: () => import('../views/admin/services/ServiceCreateView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {
           path: 'schedule/list',
           name: 'schedule-list',
           component: () => import('../views/admin/services/ServiceListView.vue'),
+          meta: { allowedRoles: [1, 2, 3, 5, 6] },
         },
 
         {
           path: 'services/:id',
           name: 'service-detail',
           component: () => import('../views/admin/services/ServiceDetailedView.vue'),
+          meta: { allowedRoles: [1, 2, 3, 5, 6] },
         },
 
         {
           path: 'contracts',
           name: 'contracts',
           component: () => import('../views/admin/contracts/ContractListView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {
           path: 'contracts/:id',
           name: 'contract-detail',
           component: () => import('../views/admin/contracts/ContractDetailView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {
           path: 'analysis',
           name: 'analysis',
           component: () => import('../views/admin/AnalysisView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {
           path: 'subareas',
           name: 'subareas-manager',
           component: () => import('../views/admin/company/SubareaManagerView.vue'),
-          meta: { allowedRoles: [1, 2] },
+          meta: { allowedRoles: [1] },
         },
 
         {

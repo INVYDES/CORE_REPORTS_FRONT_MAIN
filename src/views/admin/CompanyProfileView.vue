@@ -360,19 +360,20 @@
   })
 
   const adminRoleLabel = computed(() => {
-    return currentUser.value?.rol === 1 || currentUser.value?.rol === 2
-      ? 'Coordinador (Admin)'
-      : 'Técnico'
+    return getRoleText(Number(currentUser.value?.rol ?? 3))
   })
 
   // Helper to get role text
   const getRoleText = (rol: number) => {
     switch (Number(rol)) {
       case 1:
-      case 2:
         return 'Coordinador (Admin)'
+      case 2:
+        return 'Supervisor'
       case 5:
         return 'Auxiliar (Ayudante)'
+      case 6:
+        return 'Ingeniero de Soporte'
       case 3:
       default:
         return 'Técnico'
@@ -417,7 +418,7 @@
   })
 
   const isOperativeFormRole = computed(
-    () => Number(userForm.value.rol) === 3 || Number(userForm.value.rol) === 5
+    () => [2, 3, 5, 6].includes(Number(userForm.value.rol))
   )
 
   const companyCategoriesForUserModal = computed(() => {
@@ -442,7 +443,7 @@
   const transferError = ref('')
 
   const currentCoordinatorUser = computed(
-    () => localUsers.value.find(u => u.rol === 1 || u.rol === 2) || null
+    () => localUsers.value.find(u => Number(u.rol) === 1) || null
   )
 
   const currentCoordinatorName = computed(() => {
@@ -452,13 +453,13 @@
   })
 
   const isEditingCurrentCoordinator = computed(
-    () => isEditing.value && (editingOriginalRol.value === 1 || editingOriginalRol.value === 2)
+    () => isEditing.value && editingOriginalRol.value === 1
   )
 
   const requiresAdminTransferVerification = computed(() => {
     if (Number(userForm.value.rol) !== 1) return false
     if (isEditing.value) {
-      return editingOriginalRol.value !== 1 && editingOriginalRol.value !== 2
+      return editingOriginalRol.value !== 1
     }
     return Boolean(currentCoordinatorUser.value)
   })
@@ -488,7 +489,7 @@
 
   const openModalForEdit = (user: any) => {
     const rawRol = Number(user.rol)
-    const normalizedRol = rawRol === 1 || rawRol === 2 ? 1 : rawRol === 5 ? 5 : 3
+    const normalizedRol = [1, 2, 3, 5, 6].includes(rawRol) ? rawRol : 3
     userForm.value = {
       idUsuario: user.idUsuario,
       nombre: user.nombre,
@@ -1513,7 +1514,7 @@
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="user-badge">{{ getRoleText(user.rol) }}</span>
                     <span
-                      v-if="(user.rol === 3 || user.rol === 5) && user.categoriaEspecialidad"
+                      v-if="[2, 3, 5, 6].includes(Number(user.rol)) && user.categoriaEspecialidad"
                       class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200"
                     >
                       {{ user.categoriaEspecialidad }}
@@ -1739,6 +1740,8 @@
                 >
                   <option :value="3">Técnico</option>
                   <option :value="5">Auxiliar (Ayudante)</option>
+                  <option :value="2">Supervisor</option>
+                  <option :value="6">Ingeniero de Soporte</option>
                   <option :value="1">Coordinador (Admin)</option>
                 </select>
                 <p v-if="isEditingCurrentCoordinator" class="text-xs text-slate-500 mt-1">

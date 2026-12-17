@@ -87,10 +87,12 @@
         fechaElaboracion: fmtShort(r.fecha_inicio),
       }))
       const userRol = Number((currentUser.value as any)?.rol)
-      if (userRol === 3 || userRol === 5) {
+      if ([2, 3, 5, 6].includes(userRol)) {
         const uid = (currentUser.value as any)?.id
         const [tRes, sRes, rRes] = await Promise.all([
-          getAllPages('/tickets', { usuario_asignado_id: uid }).catch(() => ({ data: [] })),
+          userRol === 6
+            ? Promise.resolve({ data: [] })
+            : getAllPages('/tickets', { usuario_asignado_id: uid }).catch(() => ({ data: [] })),
           getAllPages('/servicios', { usuario_asignado_id: uid }).catch(() => ({ data: [] })),
           getAllPages('/reportes', { creado_por: uid }).catch(() => ({ data: [] })),
         ])
@@ -190,7 +192,7 @@
       <!-- ========================================== -->
       <!-- ADMIN VIEW (Roles 1 & 2)                  -->
       <!-- ========================================== -->
-      <div v-if="currentUser.rol === 1 || currentUser.rol === 2" class="admin-dashboard">
+      <div v-if="currentUser.rol === 1" class="admin-dashboard">
         <div class="header-section">
           <h2>Centro de Control</h2>
           <p class="text-slate-500 mt-1">
@@ -232,7 +234,7 @@
             </div>
             <div class="card-footer">
               <button
-                v-if="currentUser.rol === 1 || currentUser.rol === 2"
+                v-if="currentUser.rol === 1"
                 class="text-blue-600 font-medium text-sm hover:underline"
                 @click="navigateTo('tickets')"
               >
@@ -276,7 +278,7 @@
             </div>
             <div class="card-footer">
               <button
-                v-if="currentUser.rol === 1 || currentUser.rol === 2"
+                v-if="currentUser.rol === 1"
                 class="text-blue-600 font-medium text-sm hover:underline"
                 @click="navigateTo('schedule-list')"
               >
@@ -321,7 +323,7 @@
             </div>
             <div class="card-footer">
               <button
-                v-if="currentUser.rol === 1 || currentUser.rol === 2"
+                v-if="currentUser.rol === 1"
                 class="text-blue-600 font-medium text-sm hover:underline"
                 @click="navigateTo('reports')"
               >
@@ -335,7 +337,7 @@
       <!-- ========================================== -->
       <!-- TECHNICIAN VIEW (Role 3)                  -->
       <!-- ========================================== -->
-      <div v-else-if="currentUser.rol === 3 || currentUser.rol === 5" class="tech-dashboard">
+      <div v-else-if="[2, 3, 5, 6].includes(Number(currentUser.rol))" class="tech-dashboard">
         <div class="tech-header flex justify-between items-center mb-6">
           <div>
             <h2>Mi Día de Trabajo</h2>

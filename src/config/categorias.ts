@@ -29,11 +29,20 @@ export const CATEGORIAS_SERVICIO: readonly string[] = [
   'Ingeniería y Diseño',
 ] as const
 
+export const ROL_SUPERVISOR = 2
 export const ROL_TECNICO = 3
 export const ROL_AUXILIAR = 5
+export const ROL_INGENIERO_SOPORTE = 6
+
+export const ROLES_OPERATIVOS = [
+  ROL_SUPERVISOR,
+  ROL_TECNICO,
+  ROL_AUXILIAR,
+  ROL_INGENIERO_SOPORTE,
+] as const
 
 export function esRolOperativo(rol: unknown): boolean {
   const n = Number(rol)
-  return n === ROL_TECNICO || n === ROL_AUXILIAR
+  return ROLES_OPERATIVOS.includes(n as any)
 }
 

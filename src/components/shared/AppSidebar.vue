@@ -27,18 +27,20 @@
   const rolLabels: Record<number, string> = {
     0: 'Cliente',
     1: 'Coordinador (Admin)',
-    2: 'Coordinador (Admin)',
+    2: 'Supervisor',
     3: 'Técnico',
     4: 'Super Admin',
     5: 'Auxiliar (Ayudante)',
+    6: 'Ingeniero de Soporte',
   }
   const rolClassMap: Record<number, string> = {
     0: 'role-cliente',
     1: 'role-admin-tec',
-    2: 'role-admin-com',
+    2: 'role-tecnico',
     3: 'role-tecnico',
     4: 'role-superadmin',
     5: 'role-tecnico',
+    6: 'role-tecnico',
   }
   const roleLabel = computed(() => rolLabels[currentUser.value?.rol ?? -1] || 'Sin rol')
   const roleClass = computed(() => rolClassMap[currentUser.value?.rol ?? -1] || '')
@@ -85,34 +87,34 @@
         label: 'Vista general',
         path: 'dashboard',
         icon: LayoutDashboard,
-        roles: [1, 2, 3, 5], // Coordinador (Admin), Técnico y Auxiliar
+        roles: [1, 2, 3, 5, 6],
       },
 
       {
         label: 'Historial',
         path: 'history',
         icon: CalendarDays,
-        roles: [1, 2, 3, 5], // Coordinador (Admin), Técnico y Auxiliar
+        roles: [1, 2, 3, 5, 6],
       },
 
       {
         label: 'Reportes',
         path: 'reports', // We will update this when you split the views!
         icon: FileText,
-        roles: [1, 2, 3, 5],
+        roles: [1, 2, 3, 5, 6],
       },
       {
         label: 'Nuevo Reporte',
-        path: 'reports-new', // Solo técnicos y auxiliares pueden generar reportes
+        path: 'reports-new', // Solo operativos pueden generar reportes
         icon: FilePlus2,
-        roles: [3, 5],
+        roles: [2, 3, 5, 6],
       },
 
       {
         label: 'Tickets',
         path: 'tickets',
         icon: Ticket,
-        roles: [1, 2, 3, 5],
+        roles: [1, 2, 3, 5], // Ingeniero de Soporte (6) no atiende tickets
       },
 
       {
@@ -127,40 +129,40 @@
         label: 'Servicios Programados',
         path: 'schedule-list',
         icon: CalendarClock,
-        roles: [1, 2, 3, 5],
+        roles: [1, 2, 3, 5, 6],
       },
 
       {
         label: 'Programar Nuevo Servicio',
         path: 'schedule-manager',
         icon: CalendarPlus,
-        roles: [1, 2],
+        roles: [1],
       },
 
       {
         label: 'Contrato/oc/ot',
         path: 'contracts',
         icon: FileSpreadsheet,
-        roles: [1, 2],
+        roles: [1],
       },
 
       {
         label: 'Análisis',
         path: 'analysis',
         icon: BarChart3,
-        roles: [1, 2], // Both Admins
+        roles: [1],
       },
       {
         label: 'Gestión de Categorías y Áreas',
         path: 'subareas-manager',
         icon: Network,
-        roles: [1, 2], // Both Admins
+        roles: [1],
       },
       {
         label: 'Mi Perfil',
         path: 'company-profile',
         icon: Building2,
-        roles: [1, 2], // Both Admins
+        roles: [1],
       },
     ]
 

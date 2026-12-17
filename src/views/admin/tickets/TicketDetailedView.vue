@@ -180,7 +180,7 @@
       const dep =
         (currentUser.value as any)?.dependencia_id ?? (currentUser.value as any)?.idDependencia
       technicians.value = (Array.isArray(list) ? list : [])
-        .filter((u: any) => (u.rol === 3 || u.rol === 5) && (dep === undefined || u.dependencia_id === dep))
+        .filter((u: any) => [2, 3, 5].includes(Number(u.rol)) && (dep === undefined || u.dependencia_id === dep))
         .map((u: any) => ({ id: u.id, nombre: u.nombre, apellidos: u.apellidos }))
     } catch {}
   })
@@ -280,7 +280,7 @@
           </div>
           <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
             <button
-              v-if="!isTicketClosed && (currentUser?.rol === 3 || currentUser?.rol === 5)"
+              v-if="!isTicketClosed && [2, 3, 5].includes(Number(currentUser?.rol))"
               @click="goToCreateReport"
               style="background: #2563eb; border: none; color: #ffffff; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);"
             >
@@ -527,7 +527,7 @@
 
           <!-- Relacionar Ticket a Contrato / OC / OT y Partida -->
           <div
-            v-if="currentUser?.rol === 1 || currentUser?.rol === 2"
+            v-if="currentUser?.rol === 1"
             class="card assignment-card"
             style="margin-top: 1rem;"
           >

@@ -204,7 +204,7 @@
     () =>
       new Set(
         rawUsers.value
-          .filter((u: any) => [1, 2, 4].includes(Number(u.rol)))
+          .filter((u: any) => [1, 4].includes(Number(u.rol)))
           .map((u: any) => Number(u.id ?? u.idUsuario))
       )
   )
@@ -213,7 +213,7 @@
     const id = Number(uid)
     if (!id) return false
     const rol = userObj?.rol !== undefined ? Number(userObj.rol) : null
-    if (rol === 1 || rol === 2 || rol === 4) return false
+    if (rol === 1 || rol === 4) return false
     if (adminUserIds.value.has(id)) return false
     return Boolean(userObj?.deleted_at) || !activeTechIds.value.has(id)
   }
@@ -235,12 +235,12 @@
   const workerFilter = ref<string>('all')
 
   const isFilteringOtrosTecnicos = computed(
-    () => currentUser.value?.rol !== 3 && currentUser.value?.rol !== 5 && workerFilter.value === 'otros_tecnicos'
+    () => ![2, 3, 5, 6].includes(Number(currentUser.value?.rol)) && workerFilter.value === 'otros_tecnicos'
   )
 
   const targetUserId = computed<number | null>(() => {
     const uid = Number((currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario)
-    if (currentUser.value?.rol === 3 || currentUser.value?.rol === 5) return uid
+    if ([2, 3, 5, 6].includes(Number(currentUser.value?.rol))) return uid
     if (workerFilter.value === 'all' || workerFilter.value === 'otros_tecnicos' || !workerFilter.value) {
       return null
     }

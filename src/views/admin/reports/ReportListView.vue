@@ -308,7 +308,7 @@
         // Role security (#23): technicians only see reports created by themselves
         .filter(r => {
           const rol = Number(currentUser.value?.rol)
-          if ((rol === 3 || rol === 5) && uid !== undefined) {
+          if ([2, 3, 5, 6].includes(rol) && uid !== undefined) {
             return Number(r.creadoPor) === Number(uid)
           }
           return true

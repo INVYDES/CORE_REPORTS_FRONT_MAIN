@@ -18,8 +18,11 @@
   const ROLE_CARGO_MAP: Record<number, string> = {
     0: 'Cliente',
     1: 'Administrador Técnico',
-    2: 'Administrador Comercial',
+    2: 'Supervisor',
     3: 'Técnico',
+    4: 'Super Administrador',
+    5: 'Auxiliar Técnico',
+    6: 'Ingeniero de Soporte',
   }
 
   const availableAreas = ref<Array<{ id: number; nombre: string }>>([])

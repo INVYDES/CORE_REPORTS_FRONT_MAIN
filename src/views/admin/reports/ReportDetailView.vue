@@ -242,7 +242,7 @@
   const canCreateFollowUp = computed(() => {
     const rol = Number((currentUser.value as any)?.rol)
     return (
-      (rol === 3 || rol === 5) &&
+      [2, 3, 5, 6].includes(rol) &&
       !trazabilidad.value.cerrada &&
       report.value?.estatusRaw !== 'finalizado' &&
       report.value?.estatusRaw !== 'descartado'

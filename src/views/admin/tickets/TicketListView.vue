@@ -80,7 +80,7 @@
     const set = new Set<string>()
     users.value.forEach((u: any) => {
       const rol = Number(u.rol)
-      if (rol === 1 || rol === 2 || rol === 4) {
+      if (rol === 1 || rol === 4) {
         const id = String(u.id ?? u.idUsuario ?? '')
         if (id) set.add(id)
       }
@@ -91,7 +91,7 @@
   const isArchivedTechnicianTicket = (t: any): boolean => {
     const uid = t.usuarioAsignadoId ? String(t.usuarioAsignadoId) : ''
     if (!uid) return false
-    if (t.asignadoRol === 1 || t.asignadoRol === 2 || t.asignadoRol === 4) return false
+    if (t.asignadoRol === 1 || t.asignadoRol === 4) return false
     if (adminUserIds.value.has(uid)) return false
     return Boolean(t.asignadoArchivado) || !activeTechIds.value.has(uid)
   }
@@ -211,7 +211,7 @@
           return false
         }
 
-        if (currentUser.value?.rol === 3 || currentUser.value?.rol === 5) {
+        if ([2, 3, 5].includes(Number(currentUser.value?.rol))) {
           const uid = (currentUser.value as any)?.id ?? (currentUser.value as any)?.idUsuario
           if (Number((ticket as any).usuarioAsignadoId) !== Number(uid)) {
             return false

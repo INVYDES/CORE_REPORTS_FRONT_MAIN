@@ -329,10 +329,11 @@
   const ROLE_TO_CARGO: Record<number, string> = {
     0: 'Cliente',
     1: 'Admin. de Técnicos',
-    2: 'Administrador Comercial',
+    2: 'Supervisor',
     3: 'Técnico',
     4: 'Super Administrador',
     5: 'Auxiliar Técnico',
+    6: 'Ingeniero de Soporte',
   }
 
   const availableTechnicians = computed(() =>
@@ -417,7 +418,9 @@
           // Exclude already closed tickets from creation list
           const st = String(t.estatus || '').toLowerCase()
           if (st === 'cerrado' || st === 'resuelto') return false
-          return currentUser.value?.rol === 3 ? Number(t.usuario_asignado_id) === Number(uid) : true
+          const myRol = Number(currentUser.value?.rol)
+          if (myRol === 6) return false
+          return [2, 3, 5].includes(myRol) ? Number(t.usuario_asignado_id) === Number(uid) : true
         })
         .map((t: any) => ({
           id: Number(t.id),
@@ -436,7 +439,7 @@
           // Exclude already realized or finalized services from creation list
           const st = String(s.estatus || '').toLowerCase()
           if (['realizado', 'finalizado', 'completado'].includes(st)) return false
-          return currentUser.value?.rol === 3 ? Number(s.usuario_asignado_id) === Number(uid) : true
+          return [2, 3, 5, 6].includes(Number(currentUser.value?.rol)) ? Number(s.usuario_asignado_id) === Number(uid) : true
         })
         .map((s: any) => ({
           id: Number(s.id),
