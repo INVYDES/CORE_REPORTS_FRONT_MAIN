@@ -327,10 +327,12 @@
   const availableTechniciansReal = ref<any[]>([])
 
   const ROLE_TO_CARGO: Record<number, string> = {
-    0: 'Default',
+    0: 'Cliente',
     1: 'Admin. de Técnicos',
     2: 'Administrador Comercial',
     3: 'Técnico',
+    4: 'Super Administrador',
+    5: 'Auxiliar Técnico',
   }
 
   const availableTechnicians = computed(() =>
@@ -386,7 +388,8 @@
 
   const getEjecutorCargo = (id: number) => {
     const user = getEjecutorData(id)
-    return user ? ROLE_TO_CARGO[user.rol] || 'Sin Cargo' : '...'
+    if (!user) return '...'
+    return user.puesto || ROLE_TO_CARGO[Number(user.rol)] || 'Técnico'
   }
 
   const addMaterialRow = () => {
