@@ -498,7 +498,7 @@
     if (!formData.desarrolloActividades.trim()) {
       return 'Escribe la Descripción de actividades en la Sección 5'
     }
-    if (formData.tipoReporte !== 'Libre' && !formData.estatusReporte) {
+    if (!formData.estatusReporte) {
       return 'Selecciona el Estatus del reporte en la Sección 5'
     }
     return null
@@ -1437,10 +1437,10 @@
           </div>
         </div>
 
-        <!-- tipoReporte-->
-        <div class="form-group mt-1-5" v-if="formData.tipoReporte !== 'Libre'">
+        <!-- estatusReporte -->
+        <div class="form-group mt-1-5">
           <!-- Subtitle -->
-          <label>Estatus del reporte (solo Ticket/Servicio) *</label>
+          <label>Estatus del reporte *</label>
 
           <!-- DRopdown list -->
           <select v-model="formData.estatusReporte">
@@ -1450,8 +1450,8 @@
 
           <!-- Text -->
           <span class="text-muted small mt-1">
-            Si eliges "Cerrado (finalizado)", el sistema cerrará automáticamente el Ticket/Servicio
-            origen.
+            Si eliges "Cerrado (finalizado)", el sistema cerrará automáticamente el trabajo y, si
+            proviene de un Ticket/Servicio, cerrará también su origen.
           </span>
         </div>
 
