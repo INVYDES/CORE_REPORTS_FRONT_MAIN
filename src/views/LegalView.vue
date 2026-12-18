@@ -27,76 +27,106 @@
     privacy: {
       titulo: 'Aviso de privacidad',
       resumen:
-        'Cómo recabamos, usamos y protegemos tus datos personales conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares (LFPDPPP).',
-      actualizado: '17 de octubre de 2026',
+        'Cómo recabamos, usamos, protegemos y eliminamos tus datos personales en la plataforma web CoreReports y en la aplicación móvil Android "cReport Técnico" (mx.corion.creport.tecnico), conforme a la LFPDPPP y a los lineamientos de Google Play.',
+      actualizado: '18 de diciembre de 2026',
       secciones: [
         {
           id: 'responsable',
-          titulo: '1. Responsable de los datos',
+          titulo: '1. Responsable de los datos y alcance',
           parrafos: [
-            `${RESPONSABLE} es responsable del tratamiento de los datos personales que recaba a través de esta plataforma y de sus sitios relacionados.`,
-            `Para cualquier asunto relacionado con privacidad puedes escribir a ${CONTACTO}.`,
+            `${RESPONSABLE} es responsable del tratamiento de los datos personales recabados a través de la plataforma web (https://creports.corion.mx) y de la aplicación móvil Android "cReport Técnico" (identificador de paquete: mx.corion.creport.tecnico).`,
+            `Para cualquier asunto relacionado con privacidad, derechos ARCO o eliminación de cuenta y datos, puedes escribir a ${CONTACTO}.`,
           ],
         },
         {
           id: 'datos',
           titulo: '2. Datos personales que recabamos',
-          parrafos: ['Recabamos únicamente los datos necesarios para operar el servicio:'],
+          parrafos: ['Recabamos únicamente los datos necesarios para operar el servicio empresarial:'],
           bullets: [
-            'Datos de identificación y contacto: nombre, correo electrónico, teléfono y empresa.',
-            'Datos de la cuenta: rol, credenciales de acceso y bitácora de movimientos.',
-            'Datos operativos: tickets, servicios, reportes, evidencias fotográficas y firmas de conformidad que capture tu organización.',
-            'Datos de facturación: RFC, régimen fiscal y uso de CFDI cuando contratas un plan de pago.',
-            'Datos técnicos: dirección IP, navegador y registros de acceso necesarios para seguridad y diagnóstico.',
+            'Datos de identificación y contacto: nombre, correo electrónico, teléfono, puesto o número de empleado y empresa.',
+            'Datos de la cuenta: rol operativo, credenciales de acceso y bitácora de movimientos.',
+            'Datos operativos: tickets, servicios programados, reportes técnicos, evidencias fotográficas, planos de localización cargados manualmente y firmas de conformidad que capture tu organización.',
+            'Datos de facturación (plataforma web): RFC, régimen fiscal y uso de CFDI cuando la empresa contrata un plan de pago.',
+            'Datos técnicos: dirección IP, modelo/sistema del dispositivo, navegador y registros de acceso necesarios para seguridad, diagnóstico y prevención de fallos.',
+          ],
+        },
+        {
+          id: 'permisos-android',
+          titulo: '3. Permisos de la aplicación móvil Android',
+          parrafos: [
+            'La aplicación "cReport Técnico" solicita únicamente los permisos indispensables para la operación en campo, siempre bajo acción directa del usuario:',
+          ],
+          bullets: [
+            'Cámara (CAMERA): se utiliza exclusivamente cuando el usuario decide tomar fotografías de evidencia técnica o planos dentro de un reporte. No se activa en segundo plano ni sin interacción del usuario.',
+            'Acceso a red (INTERNET): necesario para autenticar la sesión y sincronizar tickets, servicios, reportes y fotografías con los servidores de la plataforma.',
+            'Notificaciones y segundo plano (POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED, WAKE_LOCK): utilizados para mostrar avisos operativos y recordatorios de actividades asignadas.',
+            'Datos que NO recopilamos en la app móvil: no solicitamos ni recopilamos ubicación GPS precisa en tiempo real, contactos, micrófono, historial de llamadas ni identificadores publicitarios. La app no contiene anuncios ni SDKs de rastreo publicitario.',
           ],
         },
         {
           id: 'finalidades',
-          titulo: '3. Finalidades del tratamiento',
-          parrafos: ['Tus datos se utilizan para las siguientes finalidades primarias:'],
+          titulo: '4. Finalidades del tratamiento',
+          parrafos: ['Tus datos se utilizan exclusivamente para las siguientes finalidades primarias:'],
           bullets: [
-            'Crear y administrar tu cuenta y la de los usuarios de tu empresa.',
-            'Prestar el servicio contratado y dar seguimiento a tickets, servicios y reportes.',
-            'Emitir comprobantes fiscales y gestionar cobros.',
-            'Enviar notificaciones operativas relacionadas con el servicio.',
-            'Atender solicitudes de soporte y requerimientos legales.',
+            'Crear, autenticar y administrar tu cuenta y la de los usuarios autorizados de tu empresa.',
+            'Prestar el servicio contratado y dar seguimiento a tickets, servicios programados y reportes técnicos en PDF.',
+            'Emitir comprobantes fiscales y gestionar cobros en la plataforma web.',
+            'Enviar notificaciones operativas y correos de reporte solicitados dentro del flujo de trabajo.',
+            'Mantener la seguridad de la plataforma, atender soporte técnico y cumplir requerimientos legales.',
+          ],
+        },
+        {
+          id: 'seguridad',
+          titulo: '5. Seguridad y cifrado de la información',
+          parrafos: [
+            'Toda la comunicación entre la aplicación móvil, el navegador web y nuestros servidores se realiza mediante conexiones cifradas (HTTPS/TLS) en tránsito.',
+            'Las contraseñas se almacenan mediante funciones criptográficas irreversibles (hash) y el acceso a los datos está aislado por empresa y rol operativo mediante controles de autenticación por token.',
           ],
         },
         {
           id: 'transferencias',
-          titulo: '4. Transferencias y encargados',
+          titulo: '6. Transferencias y encargados',
           parrafos: [
-            'Los datos se alojan en servidores de proveedores de infraestructura que actúan como encargados del tratamiento y están obligados contractualmente a mantener la confidencialidad.',
-            'No vendemos datos personales. Cualquier transferencia a terceros se realizará con tu consentimiento o cuando exista una obligación legal.',
+            'Los datos se alojan en servidores de proveedores de infraestructura que actúan como encargados del tratamiento y están obligados contractualmente a mantener la confidencialidad y seguridad de la información.',
+            'No vendemos, alquilamos ni compartimos datos personales con terceros con fines comerciales o publicitarios. Cualquier transferencia se realizará únicamente para operar el servicio contratado o cuando exista una obligación legal.',
           ],
         },
         {
-          id: 'conservacion',
-          titulo: '5. Conservación de la información',
+          id: 'conservacion-eliminacion',
+          titulo: '7. Conservación y eliminación de cuenta y datos',
           parrafos: [
-            'Conservamos los datos mientras exista una relación contractual y durante los plazos que exijan las disposiciones fiscales y legales aplicables. Al concluir, se eliminan o anonimizan de forma segura.',
+            'Conservamos los datos mientras exista una relación contractual activa con tu organización y durante los plazos mínimos exigidos por disposiciones fiscales o legales aplicables.',
+            `Puedes solicitar la eliminación de tu cuenta y de los datos personales asociados en cualquier momento enviando un correo a ${CONTACTO} con el asunto "Eliminación de cuenta", indicando tu nombre completo, empresa y usuario/correo registrado (o solicitándolo directamente al administrador de tu empresa en la plataforma).`,
+            'Una vez verificada la solicitud, procederemos a desactivar y eliminar o anonimizar los datos personales en un plazo máximo de 15 días hábiles, conservando únicamente la información que deba mantenerse por obligación fiscal, auditoría operativa de la empresa contratante o mandato legal durante el plazo que marque la ley.',
           ],
         },
         {
           id: 'arco',
-          titulo: '6. Derechos ARCO',
+          titulo: '8. Derechos ARCO',
           parrafos: [
             `Puedes ejercer tus derechos de acceso, rectificación, cancelación y oposición enviando una solicitud a ${CONTACTO}. Incluye tu nombre, el derecho que deseas ejercer y la documentación que acredite tu identidad.`,
-            'Atenderemos la solicitud en los plazos previstos por la LFPDPPP. Si consideras que no fue atendida correctamente, puedes acudir al Instituto Nacional de Transparencia, Acceso a la Información y Protección de Datos Personales (INAI).',
+            'Atenderemos la solicitud en los plazos previstos por la LFPDPPP. Si consideras que no fue atendida correctamente, puedes acudir a la autoridad competente en materia de protección de datos personales.',
+          ],
+        },
+        {
+          id: 'menores',
+          titulo: '9. Privacidad de menores de edad',
+          parrafos: [
+            'CoreReports y la aplicación "cReport Técnico" son herramientas empresariales B2B destinadas exclusivamente a personal autorizado mayor de edad. No están dirigidas a menores de 13 años (ni menores de edad en general) ni recopilamos intencionadamente información personal de menores.',
           ],
         },
         {
           id: 'cookies',
-          titulo: '7. Cookies y tecnologías similares',
+          titulo: '10. Cookies y almacenamiento local',
           parrafos: [
-            'Usamos almacenamiento del navegador estrictamente necesario para mantener la sesión activa y preferencias de la aplicación. No utilizamos cookies publicitarias ni de seguimiento de terceros.',
+            'En la versión web y en la app móvil usamos almacenamiento local estrictamente necesario para mantener la sesión activa y preferencias operativas. No utilizamos cookies publicitarias ni herramientas de seguimiento entre aplicaciones.',
           ],
         },
         {
           id: 'cambios',
-          titulo: '8. Cambios a este aviso',
+          titulo: '11. Cambios a este aviso',
           parrafos: [
-            'Cualquier modificación a este aviso se publicará en esta misma página con su fecha de actualización. El uso continuado del servicio implica la aceptación de la versión vigente.',
+            'Cualquier modificación a este aviso se publicará en esta misma página (https://creports.corion.mx/aviso-de-privacidad) con su fecha de actualización. El uso continuado del servicio implica la aceptación de la versión vigente.',
           ],
         },
       ],
